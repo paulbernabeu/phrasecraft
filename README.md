@@ -4,6 +4,8 @@
 
 <p align="center"><b>Phrase-aware cue points for Serato DJ. Analysed on your Mac, 100&nbsp;% offline.</b></p>
 
+<p align="center"><a href="https://paulbernabeu.github.io/phrasecraft/"><b>🌐 paulbernabeu.github.io/phrasecraft</b></a></p>
+
 <p align="center">
   <a href="https://github.com/paulbernabeu/phrasecraft/releases/latest"><img alt="Download" src="https://img.shields.io/github/v/release/paulbernabeu/phrasecraft?label=download&color=d22f8a"></a>
   <img alt="macOS 14+ on Apple silicon" src="https://img.shields.io/badge/macOS%2014%2B-Apple%20silicon-111">
