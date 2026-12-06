@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PhraseCraft</title>
+<link rel="stylesheet" href="/ui/style.css">
+<link rel="icon" href="/ui/brand/mark.svg" type="image/svg+xml">
+</head>
+<body>
+<div id="down" class="down hidden">PhraseCraft ne répond plus. Quitte l’app et relance-la. Les analyses déjà faites sont gardées.</div>
+<header>
+  <div class="brand"><img src="/ui/brand/mark.svg" alt="" class="mark"><span class="word">Phrase<b>Craft</b></span> <span id="ver" class="ver"></span></div>
+  <div class="tools">
+    <button id="bNew" title="Trouver les morceaux pas encore analysés dans tes caisses">Non analysés</button>
+    <button id="bAnalyse" class="primary">Analyser</button>
+    <button id="bStop" class="ghost" disabled>Stop</button>
+    <button id="bWrite" class="magenta">Écrire dans Serato</button>
+    <button id="bUndo" class="ghost">Annuler une écriture…</button>
+    <button id="bSettings" class="ghost" title="Réglages">⚙︎</button>
+  </div>
+  <div class="state">
+    <span id="serato" class="status"></span>
+    <span id="global"></span>
+  </div>
+</header>
+
+<main>
+  <aside>
+    <div class="asideHead">
+      <span>Caisses Serato</span>
+      <input id="crateFilter" placeholder="Filtrer…">
+    </div>
+    <div id="dzCheck" class="hidden"></div>
+    <div id="crates"></div>
+    <button id="bLoadCrates" class="primary wide" disabled>Charger les caisses cochées</button>
+  </aside>
+
+  <section class="list">
+    <div class="listHead">
+      <div class="chips" id="chips"></div>
+      <input id="trackSearch" type="search" placeholder="Rechercher un morceau (⌘F)" autocomplete="off" spellcheck="false">
+      <span id="count"></span>
+      <button id="bClear" class="ghost small">Vider la liste</button>
+    </div>
+    <div class="tableWrap">
+      <table>
+        <thead><tr>
+          <th class="ck"><input type="checkbox" id="ckAll"></th>
+          <th>Titre</th><th>Caisse</th><th class="an">Analyse</th><th>Cues</th><th class="cu">Ce qui sera écrit</th>
+        </tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div id="empty" class="empty">
+        <p>Coche une caisse à gauche, puis clique sur « Charger les caisses cochées ».</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer id="preview" class="hidden">
+  <div class="pvHead">
+    <div><b id="pvTitle"></b> <span id="pvInfo" class="muted"></span>
+      <button id="bReana" class="ghost small hidden" title="Refaire l’analyse. Les cues déjà écrits ne changent pas.">Réanalyser</button>
+      <button id="bHist" class="ghost small" title="Revenir aux cues d’avant une écriture de PhraseCraft">Cues d’avant…</button></div>
+    <div class="legend" id="legend"></div>
+  </div>
+  <div class="tl" id="tl">
+    <button id="metro" class="metro" title="Métronome sur la grille Serato (touche M)">Métronome</button>
+    <canvas id="cv"></canvas>
+    <div id="playhead"></div>
+  </div>
+  <div class="pvCues">
+    <div id="pvCmp" class="cmp"></div>
+    <div id="pvGuide" class="guide hidden"></div>
+    <div id="pvStart" class="hidden"></div>
+    <div id="pvGrid"></div>
+  </div>
+  <div class="keys muted"><b>↑ ↓</b> morceau · <b>1 2 3</b> choisir un START · <b>0</b> pas de START · <b>Espace</b> lecture · <b>Entrée</b> écouter le START · <b>X</b> cocher · <b>Molette</b> zoom · <b>Option-clic</b> poser le START · <b>V</b> valider le START · <b>M</b> métronome · <b>×</b> refuser un cue</div>
+</footer>
+
+<div id="busyTop" class="hidden"><i></i><span></span></div>
+<dialog id="wdlg"><div id="wdlgBody"></div></dialog>
+<dialog id="dlg"><form method="dialog"><div id="dlgBody"></div><menu id="dlgMenu"></menu></form></dialog>
+<script src="/ui/app.js"></script>
+</body>
+</html>

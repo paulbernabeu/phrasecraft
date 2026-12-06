@@ -1,0 +1,11 @@
+.DS_Store
+__pycache__/
+*.pyc
+.venv
+phrasecraft/build_src/
+phrasecraft/models/*.mlpackage
+phrasecraft/app/dist/
+phrasecraft/app/tauri/node_modules/
+phrasecraft/app/tauri/build.log
+phrasecraft/app/tauri/src-tauri/target/
+phrasecraft/app/tauri/src-tauri/gen/
