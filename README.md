@@ -11,7 +11,7 @@
   <a href="LICENSE"><img alt="License GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-111"></a>
 </p>
 
-<p align="center"><img src="docs/img/screenshot-exits.png" width="900" alt="PhraseCraft: a track with its START, 16/8/4 BARS countdown and exit cues"></p>
+<p align="center"><img src="docs/img/phrasecraft-demo.gif" width="720" alt="PhraseCraft in 10 seconds: analysing a crate and writing phrase-aware cues into Serato"></p>
 
 PhraseCraft listens to the tracks in your Serato crates, finds their structure (intro, verses, choruses, breaks,
 instrumentals, outro) and writes ready-to-mix cue points straight into Serato:
@@ -24,6 +24,8 @@ instrumentals, outro) and writes ready-to-mix cue points straight into Serato:
 
 Every cue lands exactly on a beat of your Serato grid. Your own cues, START and countdowns are kept. Every write is
 backed up and **can be undone byte for byte**. Nothing is uploaded: the models run on your Mac.
+
+<p align="center"><img src="docs/img/screenshot-exits.png" width="900" alt="PhraseCraft: a track with its START, 16/8/4 BARS countdown and exit cues"></p>
 
 ## Download
 
