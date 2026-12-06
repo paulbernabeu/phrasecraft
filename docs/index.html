@@ -40,10 +40,10 @@ h2{font-size:34px;letter-spacing:-.5px;text-align:center}
 .lead{text-align:center;color:var(--soft);max-width:680px;margin:12px auto 0}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;margin-top:36px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px}
-.card h3{font-size:17px;margin-bottom:6px}
+.card h3{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
 .card p{color:var(--soft);font-size:15.5px}
-.tag{display:inline-block;font:700 12px/1 -apple-system,sans-serif;padding:4px 7px;border-radius:4px;color:#fff;margin:0 3px 3px 0}
-.t-start{background:#c0392b}.t-16{background:#c8c83a;color:#111}.t-8{background:#57c23a;color:#111}.t-4{background:#3b8ad8}.t-exit{background:#c42ec4}.t-struct{background:#6b4fd8}
+.tag{display:inline-block;font:700 12px/1 -apple-system,sans-serif;padding:5px 8px;border-radius:4px;color:#fff;white-space:nowrap}
+.t-start{background:#c0392b}.t-16{background:#c8c83a;color:#111}.t-8{background:#57c23a;color:#111}.t-4{background:#3b8ad8}.t-exit{background:#c42ec4}.t-struct{background:#6b4fd8}.t-grid{background:#2f3a33;color:#6fdc8c}
 .wide{margin-top:36px;border-radius:14px;overflow:hidden;border:1px solid var(--line)}
 .wide img{display:block;width:100%;height:auto}
 .steps{display:grid;grid-template-columns:1fr 1fr;gap:36px;align-items:center;margin-top:36px}
@@ -103,13 +103,13 @@ footer a{color:var(--mute)}
   <p class="lead">PhraseCraft listens to the tracks in your Serato crates, finds their structure (intro, verses,
   choruses, breaks, outro) and writes ready-to-mix cue points straight into Serato.</p>
   <div class="grid">
-    <div class="card"><h3><span class="tag t-start">START</span></h3><p>Where to launch the track, with a
-      <span class="tag t-16">16 BARS</span><span class="tag t-8">8 BARS</span><span class="tag t-4">4 BARS</span> countdown before it.</p></div>
+    <div class="card"><h3><span class="tag t-16">16 BARS</span><span class="tag t-8">8 BARS</span><span class="tag t-4">4 BARS</span><span class="tag t-start">START</span></h3><p>Where to launch the
+      track, with a countdown in bars before it.</p></div>
     <div class="card"><h3><span class="tag t-exit">CHOR 8</span><span class="tag t-exit">BRK 16</span></h3><p>Exits in magenta: the right
       places to bring in the next track, never in the middle of a verse.</p></div>
     <div class="card"><h3><span class="tag t-struct">INTRO</span><span class="tag t-struct">VERS 8</span></h3><p>The full structure for tracks
       without a START, so you always know where you are.</p></div>
-    <div class="card"><h3>Beatgrid check</h3><p>Flags grids whose downbeat or BPM is off, and fixes the simple
+    <div class="card"><h3><span class="tag t-grid">GRID ✓</span></h3><p>Beatgrid check: flags grids whose downbeat or BPM is off, and fixes the simple
       cases. Every cue lands exactly on a beat of your grid.</p></div>
   </div>
   <div class="wide"><img src="img/screenshot-exits.png" alt="A track in PhraseCraft with its START, countdown and exit cues on a waveform coloured by section" loading="lazy"></div>
