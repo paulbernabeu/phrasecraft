@@ -35,6 +35,9 @@ h1 span{color:var(--accent)}
 .req{color:var(--mute);font-size:14.5px;margin-top:14px}
 .shot{margin:44px auto 0;border-radius:14px;overflow:hidden;border:1px solid var(--line);box-shadow:0 30px 80px rgba(0,0,0,.55);max-width:900px}
 .shot img{display:block;width:100%;height:auto}
+.hero-shot{max-width:1000px}
+.sub{text-align:center;font-size:22px;margin-top:56px;color:var(--soft);font-weight:600}
+#features .shot{margin-top:20px}
 section{padding:72px 0 0}
 h2{font-size:34px;letter-spacing:-.5px;text-align:center}
 .lead{text-align:center;color:var(--soft);max-width:680px;margin:12px auto 0}
@@ -63,6 +66,8 @@ summary{cursor:pointer;font-weight:600;list-style:none;display:flex;justify-cont
 summary::after{content:"+";color:var(--mute);font-weight:400;font-size:22px;line-height:1}
 details[open] summary::after{content:"−"}
 details p{color:var(--soft);margin-top:10px;font-size:16px}
+.story{max-width:640px;margin:20px auto 0;text-align:center;color:var(--soft);font-size:19px;line-height:1.7}
+.sign{text-align:center;margin-top:14px;color:var(--accent2);font-weight:600}
 .final{text-align:center;padding:80px 0 20px}
 .final .links{margin-top:20px;font-size:15.5px}
 .final .links a{margin:0 10px;color:var(--soft)}
@@ -95,7 +100,7 @@ footer a{color:var(--mute)}
   <p class="tagline">Phrase-aware cue points for Serato DJ.<br>Analysed on your Mac, 100% offline.</p>
   <a class="cta" href="https://github.com/paulbernabeu/phrasecraft/releases/latest">⬇&nbsp; Download for Mac. It's free</a>
   <p class="req">macOS 14+ on Apple silicon (M1, M2, M3, M4…) · Serato DJ Pro or Lite · MP3, FLAC, WAV, AIFF</p>
-  <div class="shot"><img src="img/phrasecraft-demo.gif" alt="PhraseCraft analysing a crate and writing phrase-aware cues into Serato" loading="eager"></div>
+  <div class="shot hero-shot"><img src="img/screenshot-exits.png" alt="A track in PhraseCraft with its START, countdown and exit cues on a waveform coloured by section" loading="eager"></div>
 </header>
 
 <section id="features">
@@ -112,7 +117,8 @@ footer a{color:var(--mute)}
     <div class="card"><h3><span class="tag t-grid">GRID ✓</span></h3><p>Beatgrid check: flags grids whose downbeat or BPM is off, and fixes the simple
       cases. Every cue lands exactly on a beat of your grid.</p></div>
   </div>
-  <div class="wide"><img src="img/screenshot-exits.png" alt="A track in PhraseCraft with its START, countdown and exit cues on a waveform coloured by section" loading="lazy"></div>
+  <h3 class="sub">See it in action</h3>
+  <div class="shot"><img src="img/phrasecraft-demo.gif" alt="PhraseCraft analysing a crate and writing phrase-aware cues into Serato" loading="lazy"></div>
 </section>
 
 <section id="safe">
@@ -164,6 +170,13 @@ footer a{color:var(--mute)}
   </div>
 </section>
 
+<section id="why">
+  <h2>Why I built it</h2>
+  <p class="story">I'm a DJ. I saw what automatic, phrase-aware cues could do in other DJ apps and wanted the same in
+  Serato, so I built it. PhraseCraft is the tool I use on my own library, and it's free for every Serato DJ.</p>
+  <p class="sign">Paul B</p>
+</section>
+
 <section class="final">
   <h2>Ready for your next set?</h2>
   <a class="cta" href="https://github.com/paulbernabeu/phrasecraft/releases/latest">⬇&nbsp; Download PhraseCraft</a>
@@ -177,7 +190,7 @@ footer a{color:var(--mute)}
 
 <footer>
   PhraseCraft is free software under the <a href="https://github.com/paulbernabeu/phrasecraft/blob/main/LICENSE">GPL-3.0</a>,
-  made by <a href="https://github.com/paulbernabeu">Paul Bernabeu</a>.<br>
+  made by <a href="https://github.com/paulbernabeu">Paul B</a>.<br>
   Independent project, not affiliated with or endorsed by Serato. Serato, Serato DJ Pro and Serato DJ Lite are
   trademarks of Serato Limited.
 </footer>
