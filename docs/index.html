@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PhraseCraft: phrase-aware cue points for Serato DJ</title>
+<meta name="description" content="PhraseCraft finds the structure of your tracks (intro, chorus, break, outro) and writes ready-to-mix cue points into Serato DJ. Free, for Mac, 100% offline.">
+<link rel="icon" type="image/png" href="img/phrasecraft-icon.png">
+<link rel="apple-touch-icon" href="img/phrasecraft-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="PhraseCraft: phrase-aware cue points for Serato DJ">
+<meta property="og:description" content="Ready-to-mix cue points written straight into Serato. Free, for Mac, 100% offline.">
+<meta property="og:url" content="https://paulbernabeu.github.io/phrasecraft/">
+<meta property="og:image" content="https://paulbernabeu.github.io/phrasecraft/img/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+:root{--bg:#111316;--panel:#181b1f;--line:#2a2d33;--text:#f2f3f5;--soft:#c9ccd1;--mute:#8b9099;--accent:#d22f8a;--accent2:#e0479c}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--text);font:17px/1.6 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--accent2)}
+.wrap{max-width:1040px;margin:0 auto;padding:0 24px}
+nav{display:flex;align-items:center;justify-content:space-between;padding:20px 0}
+nav .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:19px;color:var(--text);text-decoration:none}
+nav .brand img{width:32px;height:32px}
+nav .links a{color:var(--soft);text-decoration:none;margin-left:22px;font-size:15px}
+nav .links a:hover{color:var(--text)}
+.hero{text-align:center;padding:56px 0 40px}
+.hero img.icon{width:120px;height:120px}
+h1{font-size:64px;line-height:1.05;letter-spacing:-1.5px;margin-top:18px}
+h1 span{color:var(--accent)}
+.tagline{font-size:24px;color:var(--soft);margin-top:14px;font-weight:500}
+.cta{display:inline-flex;align-items:center;gap:10px;margin-top:32px;background:var(--accent);color:#fff;text-decoration:none;font-weight:650;font-size:18px;padding:15px 30px;border-radius:12px;transition:background .15s}
+.cta:hover{background:var(--accent2)}
+.req{color:var(--mute);font-size:14.5px;margin-top:14px}
+.shot{margin:44px auto 0;border-radius:14px;overflow:hidden;border:1px solid var(--line);box-shadow:0 30px 80px rgba(0,0,0,.55);max-width:900px}
+.shot img{display:block;width:100%;height:auto}
+section{padding:72px 0 0}
+h2{font-size:34px;letter-spacing:-.5px;text-align:center}
+.lead{text-align:center;color:var(--soft);max-width:680px;margin:12px auto 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;margin-top:36px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px}
+.card h3{font-size:17px;margin-bottom:6px}
+.card p{color:var(--soft);font-size:15.5px}
+.tag{display:inline-block;font:700 12px/1 -apple-system,sans-serif;padding:4px 7px;border-radius:4px;color:#fff;margin:0 3px 3px 0}
+.t-start{background:#c0392b}.t-16{background:#c8c83a;color:#111}.t-8{background:#57c23a;color:#111}.t-4{background:#3b8ad8}.t-exit{background:#c42ec4}.t-struct{background:#6b4fd8}
+.wide{margin-top:36px;border-radius:14px;overflow:hidden;border:1px solid var(--line)}
+.wide img{display:block;width:100%;height:auto}
+.steps{display:grid;grid-template-columns:1fr 1fr;gap:36px;align-items:center;margin-top:36px}
+.steps ol{list-style:none;counter-reset:s}
+.steps li{counter-increment:s;position:relative;padding:0 0 22px 52px;color:var(--soft)}
+.steps li b{color:var(--text)}
+.steps li::before{content:counter(s);position:absolute;left:0;top:-2px;width:34px;height:34px;border-radius:50%;background:var(--accent);color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center}
+.steps img{width:100%;border-radius:12px;border:1px solid var(--line)}
+.note{font-size:14.5px;color:var(--mute)}
+.privacy{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin-top:36px;text-align:center}
+.privacy div{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px}
+.privacy strong{display:block;font-size:26px;color:var(--accent2)}
+.privacy span{color:var(--soft);font-size:15px}
+.faq{max-width:760px;margin:30px auto 0}
+details{border-bottom:1px solid var(--line);padding:16px 0}
+summary{cursor:pointer;font-weight:600;list-style:none;display:flex;justify-content:space-between}
+summary::after{content:"+";color:var(--mute);font-weight:400;font-size:22px;line-height:1}
+details[open] summary::after{content:"−"}
+details p{color:var(--soft);margin-top:10px;font-size:16px}
+.final{text-align:center;padding:80px 0 20px}
+.final .links{margin-top:20px;font-size:15.5px}
+.final .links a{margin:0 10px;color:var(--soft)}
+footer{border-top:1px solid var(--line);margin-top:60px;padding:26px 0 40px;color:var(--mute);font-size:13.5px;text-align:center}
+footer a{color:var(--mute)}
+@media (max-width:760px){
+ h1{font-size:44px}.tagline{font-size:19px}
+ .steps{grid-template-columns:1fr}
+ nav .links a:not(.gh){display:none}
+ section{padding-top:56px}h2{font-size:28px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<nav>
+  <a class="brand" href="#"><img src="img/phrasecraft-icon.png" alt="">PhraseCraft</a>
+  <div class="links">
+    <a href="#features">Features</a>
+    <a href="#install">Install</a>
+    <a href="#faq">FAQ</a>
+    <a class="gh" href="https://github.com/paulbernabeu/phrasecraft">GitHub</a>
+  </div>
+</nav>
+
+<header class="hero">
+  <img class="icon" src="img/phrasecraft-icon.png" alt="PhraseCraft icon">
+  <h1>Phrase<span>Craft</span></h1>
+  <p class="tagline">Phrase-aware cue points for Serato DJ.<br>Analysed on your Mac, 100% offline.</p>
+  <a class="cta" href="https://github.com/paulbernabeu/phrasecraft/releases/latest">⬇&nbsp; Download for Mac. It's free</a>
+  <p class="req">macOS 14+ on Apple silicon (M1, M2, M3, M4…) · Serato DJ Pro or Lite · MP3, FLAC, WAV, AIFF</p>
+  <div class="shot"><img src="img/phrasecraft-demo.gif" alt="PhraseCraft analysing a crate and writing phrase-aware cues into Serato" loading="eager"></div>
+</header>
+
+<section id="features">
+  <h2>Cues that follow the music</h2>
+  <p class="lead">PhraseCraft listens to the tracks in your Serato crates, finds their structure (intro, verses,
+  choruses, breaks, outro) and writes ready-to-mix cue points straight into Serato.</p>
+  <div class="grid">
+    <div class="card"><h3><span class="tag t-start">START</span></h3><p>Where to launch the track, with a
+      <span class="tag t-16">16 BARS</span><span class="tag t-8">8 BARS</span><span class="tag t-4">4 BARS</span> countdown before it.</p></div>
+    <div class="card"><h3><span class="tag t-exit">CHOR 8</span><span class="tag t-exit">BRK 16</span></h3><p>Exits in magenta: the right
+      places to bring in the next track, never in the middle of a verse.</p></div>
+    <div class="card"><h3><span class="tag t-struct">INTRO</span><span class="tag t-struct">VERS 8</span></h3><p>The full structure for tracks
+      without a START, so you always know where you are.</p></div>
+    <div class="card"><h3>Beatgrid check</h3><p>Flags grids whose downbeat or BPM is off, and fixes the simple
+      cases. Every cue lands exactly on a beat of your grid.</p></div>
+  </div>
+  <div class="wide"><img src="img/screenshot-exits.png" alt="A track in PhraseCraft with its START, countdown and exit cues on a waveform coloured by section" loading="lazy"></div>
+</section>
+
+<section id="safe">
+  <h2>Your library is safe</h2>
+  <p class="lead">Your own cues, START and countdowns are kept. Every write is backed up, checked, and can be
+  undone byte for byte.</p>
+  <div class="privacy">
+    <div><strong>0</strong><span>accounts, analytics or uploads</span></div>
+    <div><strong>100%</strong><span>offline: the models run on your Mac</span></div>
+    <div><strong>1 click</strong><span>to undo a write, on one track or a whole batch</span></div>
+  </div>
+</section>
+
+<section id="install">
+  <h2>Install in 3 steps</h2>
+  <div class="steps">
+    <div><ol>
+      <li><b>Download the DMG</b> and drag PhraseCraft to Applications.</li>
+      <li><b>Open PhraseCraft.</b> It is free and not signed with a paid Apple developer account, so macOS shows
+        <i>“PhraseCraft” Not Opened</i>. Click <b>Done</b>.</li>
+      <li>Open <b>System Settings › Privacy &amp; Security</b>, scroll to <i>“PhraseCraft” was blocked…</i>, click
+        <b>Open Anyway</b> and enter your password.</li>
+    </ol>
+    <p class="note">Only once. From then on it opens like any other app. Updates: drag the new version to
+    Applications, your analyses and settings are kept.</p></div>
+    <img src="img/dmg-window.png" alt="The PhraseCraft DMG window with the three first-launch steps" loading="lazy">
+  </div>
+</section>
+
+<section id="faq">
+  <h2>FAQ</h2>
+  <div class="faq">
+    <details><summary>Will it mess up my library?</summary><p>Before each write PhraseCraft saves the original bytes it
+      is about to change. Every write is checked (same file size, cues read back). Undo restores the exact previous
+      bytes.</p></details>
+    <details><summary>What happens to my own cues?</summary><p>Kept: your START, your countdowns and every cue you named
+      yourself. Replaced: unnamed cues, Mixed In Key cues and PhraseCraft's own earlier cues.</p></details>
+    <details><summary>Can I rename the cues?</summary><p>Yes. Preset names in English, French and Spanish, or your own
+      (6 characters max). START and <i>N BARS</i> never change.</p></details>
+    <details><summary>How long does the analysis take?</summary><p>About 30 seconds per track on an M2. The Mac works
+      hard meanwhile, so do it at home, not during a gig. Analysing works while Serato is open; writing needs Serato
+      closed.</p></details>
+    <details><summary>Does it work with rekordbox, Traktor or streaming?</summary><p>No. PhraseCraft is for Serato DJ Pro
+      and Lite, with music files on your Mac that Serato has already analysed.</p></details>
+    <details><summary>Why only Apple silicon?</summary><p>The analysis (source separation and a structure model) runs on
+      the Apple GPU. On an Intel Mac it would be several times slower.</p></details>
+    <details><summary>Does it need the internet?</summary><p>No, never. No account, no analytics, no network
+      connection.</p></details>
+  </div>
+</section>
+
+<section class="final">
+  <h2>Ready for your next set?</h2>
+  <a class="cta" href="https://github.com/paulbernabeu/phrasecraft/releases/latest">⬇&nbsp; Download PhraseCraft</a>
+  <div class="links">
+    <a href="https://github.com/paulbernabeu/phrasecraft/blob/main/docs/GUIDE.md">User guide</a>
+    <a href="https://github.com/paulbernabeu/phrasecraft/issues/new?template=bug_report.yml">Report a bug</a>
+    <a href="https://github.com/paulbernabeu/phrasecraft/issues/new?template=feature_request.yml">Suggest an idea</a>
+    <a href="https://github.com/paulbernabeu/phrasecraft">⭐ Star on GitHub</a>
+  </div>
+</section>
+
+<footer>
+  PhraseCraft is free software under the <a href="https://github.com/paulbernabeu/phrasecraft/blob/main/LICENSE">GPL-3.0</a>,
+  made by <a href="https://github.com/paulbernabeu">Paul Bernabeu</a>.<br>
+  Independent project, not affiliated with or endorsed by Serato. Serato, Serato DJ Pro and Serato DJ Lite are
+  trademarks of Serato Limited. Mixed In Key is a trademark of Mixed In Key LLC.
+</footer>
+
+</div>
+</body>
+</html>

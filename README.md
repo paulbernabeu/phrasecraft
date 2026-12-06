@@ -121,6 +121,16 @@ and Metal). On an M2 it takes about 30 s per track; elsewhere it would be severa
 
 **Does it need the internet?** No, never.
 
+## Feedback
+
+PhraseCraft is a one-person project made by a DJ, and your feedback shapes what comes next.
+
+- 🐞 **[Report a bug](https://github.com/paulbernabeu/phrasecraft/issues/new?template=bug_report.yml)**: something
+  does not work as expected.
+- 💡 **[Suggest an idea](https://github.com/paulbernabeu/phrasecraft/issues/new?template=feature_request.yml)**: a cue,
+  a genre, a workflow you miss.
+- ⭐ **Like it?** A star on this page helps other DJs find PhraseCraft.
+
 ## Build from source
 
 ```sh
