@@ -1,0 +1,47 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a problem. Please **do not attach audio files**.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: PhraseCraft version
+      description: Shown next to the name at the top left of the window.
+      placeholder: "0.5.0"
+    validations:
+      required: true
+  - type: input
+    id: mac
+    attributes:
+      label: Mac and macOS
+      placeholder: "MacBook Air M2, macOS 15.2"
+    validations:
+      required: true
+  - type: input
+    id: serato
+    attributes:
+      label: Serato version
+      placeholder: "Serato DJ Pro 3.3"
+  - type: dropdown
+    id: format
+    attributes:
+      label: File format(s) involved
+      multiple: true
+      options: [MP3, FLAC, WAV, AIFF, Not related to a file]
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The most recent file in `~/Music/PhraseCraft/Journaux/` helps a lot. Drag it here or paste the relevant lines.
+      render: text
