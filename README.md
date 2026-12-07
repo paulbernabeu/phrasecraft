@@ -113,7 +113,7 @@ patch is checked (same file size, cues read back). Undo restores the exact previ
 since then is left alone.
 
 **What happens to my own cues?** Kept: your START, your countdowns and every cue you named yourself. Replaced: unnamed
-cues, Mixed In Key cues and PhraseCraft's own earlier cues.
+cues and PhraseCraft's own earlier cues.
 
 **Can I rename the cues?** Yes. Preset names in English, French and Spanish, or your own (6 characters max), in
 the start guide or ⚙︎ Settings. START and `N BARS` never change.
