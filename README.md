@@ -167,4 +167,4 @@ PhraseCraft stands on the work of others:
 PhraseCraft is free software under the [GNU General Public License v3.0](LICENSE).
 
 PhraseCraft is an independent project, not affiliated with or endorsed by Serato. Serato, Serato DJ Pro and Serato DJ
-Lite are trademarks of Serato Limited. Mixed In Key is a trademark of Mixed In Key LLC.
+Lite are trademarks of Serato Limited.
