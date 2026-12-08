@@ -293,3 +293,14 @@ button.link:hover{color:var(--text)}
 #pvGuide details summary::before{content:'▸ '}
 #pvGuide details[open] summary::before{content:'▾ '}
 #pvGuide details summary:hover{color:var(--text)}
+.libHelp{margin:8px 4px 12px;padding:10px;border:1px solid var(--line);border-radius:6px;background:var(--panel2);font-size:12px;line-height:1.45}
+.libHelp p{margin:6px 0}
+.libHelp button{margin-top:4px}
+#dlgBody h4{margin:16px 0 2px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+#pvModeRow .pvMode{display:flex;align-items:center;gap:8px;margin:0 0 6px;font-size:11px;flex-wrap:wrap}
+#pvModeRow .seg{display:flex}
+#pvModeRow .seg button{padding:3px 9px;font-size:11px;border-radius:0;margin-left:-1px}
+#pvModeRow .seg button:first-child{border-radius:5px 0 0 5px;margin-left:0}
+#pvModeRow .seg button:last-child{border-radius:0 5px 5px 0}
+#pvModeRow .seg button.on{background:var(--accent);border-color:var(--accent);color:#04121f;font-weight:600}
+#pvModeRow .full{color:var(--warn)}

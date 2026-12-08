@@ -89,7 +89,9 @@ ticked track.
 follows the steps (grids → preparation → writing → crates) with the time left; for ~2,000 tracks count a few
 minutes. Do not quit PhraseCraft meanwhile. At the end, tracks left untouched are grouped by reason.
 
-Kept: countdowns, START, your own named cues. Replaced: unnamed cues, earlier PhraseCraft cues.
+**Existing cues** (in the write window, default in ⚙︎ Settings): **Keep my cues** keeps every cue already on the
+pads, named or not, and writes on the free pads only (PhraseCraft's own earlier cues are updated); **Replace
+everything** replaces all cues except START and the countdown.
 
 Options: realign off-beat grids first; automatic `START ?` (orange) when the detector is confident (never on tracks
 with your own named cues). Confirm it in the preview (key **V**): the detector learns from your choices.

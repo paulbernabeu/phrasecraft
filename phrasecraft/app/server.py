@@ -147,7 +147,7 @@ class H(BaseHTTPRequestHandler):
             if u.path == '/api/backups': return self.send(EN.backups())
             if u.path == '/api/version':
                 return self.send(dict(app='PhraseCraft', version=EN.paths.VERSION, first_run=EN.FIRST_RUN or bool(EN.settings().get('guide_pending')), data_dir=EN.paths.DATA,
-                                      serato=EN.SERATO, serato_ok=os.path.isdir(os.path.join(EN.SERATO, 'Subcrates')),
+                                      serato=EN.SERATO, serato_ok=EN.paths.is_serato_library(EN.SERATO),
                                       free_gb=round(EN.free_gb(), 1)))
             if u.path == '/api/settings':
                 return self.send(dict(EN.settings(), serato_found=EN.SERATO, serato_candidates=EN.paths.serato_candidates(), data_dir=EN.paths.DATA,
@@ -193,6 +193,14 @@ class H(BaseHTTPRequestHandler):
                 d0 = {'data': EN.paths.DATA, 'logs': EN.paths.LOGS, 'backups': EN.paths.BACKUPS, 'serato': EN.SERATO}.get(d.get('what'))
                 if d0 and os.path.isdir(d0): subprocess.run(['open', d0])
                 return self.send({})
+            if u.path == '/api/pick_serato':           # Finder folder picker: the _Serato_ folder, or the drive / folder holding it
+                r = subprocess.run(['osascript', '-e', 'POSIX path of (choose folder with prompt "%s")' % EN.tr('Choisis le dossier _Serato_').replace('"', "'")],
+                                   capture_output=True, text=True)
+                if r.returncode: return self.send(dict(cancelled=True))       # closed without choosing
+                f = r.stdout.strip().rstrip('/')
+                f = next((x for x in (f, os.path.join(f, '_Serato_')) if EN.paths.is_serato_library(x)), None)
+                if not f: return self.send(dict(error=EN.tr('Ce dossier n’est pas une bibliothèque Serato. Choisis le dossier _Serato_ (dans Musique, ou à la racine de ton disque externe).')))
+                return self.send(dict(EN.save_settings(dict(serato_dir=f)), picked=f))
             if u.path == '/api/phrasecraft_crates':      # recompute everything (d['rebuild']) and/or write now
                 r = EN.crates_rebuild() if d.get('rebuild') else EN.crates_sync(force=True)
                 return self.send(r or {})

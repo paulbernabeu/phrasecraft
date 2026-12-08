@@ -1,12 +1,11 @@
-"""Fusion: allin1 section labels + phrase snapping on the Serato grid + Mixed In Key positions. READ-ONLY.
+"""Fusion: allin1 section labels + phrase snapping on the Serato grid . READ-ONLY.
 
 Does NOT use the user's START to build the result (only to score it).
 Steps per track:
   1. Serato grid -> bar(t). allin1 START candidate = first section not intro/start/silence, snapped to nearest bar.
   2. Phrase snap: every allin1 boundary moved to the nearest 8-bar line from that origin if within SNAP8 bars,
      else nearest 4-bar line if within SNAP4, else nearest bar.
-  3. MIK: if a MIK cue is within MIK_TOL bars of a boundary, take the MIK position (snapped to bar).
-  4. Merge consecutive sections with the same label.
+  3. Merge consecutive sections with the same label.
 Usage: .venv/bin/python fusion.py test20/tracks.json [--detail]
 """
 import hashlib, json, os, sys
@@ -19,8 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import paths
 RES = paths.RESULTS
 ENGINE = os.environ.get('ALLIN1_MODEL', 'harmonix-fold0')
-SNAP8, SNAP4, MIK_TOL = 1.5, 1.0, 2.0
-USE_MIK = os.environ.get('USE_MIK') == '1'  # MIK snapping made START worse on test20 (12/20 vs 15/20): off by default
+SNAP8, SNAP4 = 1.5, 1.0
 NON_BODY = {'start', 'intro', 'end', 'silence'}
 NAMES = {'intro': 'Intro', 'verse': 'Verse', 'chorus': 'Chorus', 'bridge': 'Bridge', 'inst': 'Inst',
          'solo': 'Solo', 'break': 'Break', 'outro': 'Outro'}
@@ -48,7 +46,7 @@ def invert(beat_at, dur):
     return lambda beat: float(np.interp(beat, bb, tt))
 
 
-def fuse(p, a, mik):
+def fuse(p, a):
     raw = tags.get_raw(p)
     _, beat_at = tags.grid_beat_times(p, raw)
     if beat_at is None: raise ValueError('pas de grille Serato : analyse le morceau dans Serato (grille) avant d’écrire')
@@ -64,7 +62,6 @@ def fuse(p, a, mik):
     import math
     origin_beat = 4 * math.floor(beat_at(body[0]['start']) / 4 + 0.6)  # allin1 tends to start sections early (pickups)
     bar = lambda t: (beat_at(t) - origin_beat) / 4
-    mik_bars = [bar(c['t']) for c in (mik or {}).get('cues', [])]
     out = []
     for s in segs:
         b = bar(s['start'])
@@ -80,10 +77,6 @@ def fuse(p, a, mik):
             nb, src = n4, 'snap4'
         else:
             nb, src = round(b), 'bar'
-        if USE_MIK and mik_bars and s is not body[0]:
-            m = min(mik_bars, key=lambda x: abs(x - b))
-            if abs(m - b) <= MIK_TOL:
-                nb, src = round(m), 'mik'
         out.append(dict(label=s['label'], bar=nb, src=src))
     # nothing before the first bar line of the file (a section snapped earlier would sit before 0:00)
     first = [x['bar'] for x in out if x['src'] == 'debut']
@@ -116,8 +109,7 @@ def main(paths, detail):
         a = load(ENGINE, p)
         if a is None:
             continue
-        mik = load('mik', p)
-        f = fuse(p, a, mik)
+        f = fuse(p, a)
         raw = tags.get_raw(p)
         _, beat_at = tags.grid_beat_times(p, raw)
         cues = tags.parse_markers2(raw.get('Serato Markers2'))
@@ -128,12 +120,12 @@ def main(paths, detail):
         raw_body = [s for s in a['segments'] if s['label'] not in NON_BODY]
         err_raw = ubar(raw_body[0]['start']) if raw_body else None
         err_fus = ubar(f['start_t']) if f else None
-        rows.append(dict(name=os.path.basename(p), err_raw=err_raw, err_fus=err_fus, mik=mik is not None))
+        rows.append(dict(name=os.path.basename(p), err_raw=err_raw, err_fus=err_fus))
         json.dump(dict(path=p, id=tid(p), engine=ENGINE, **(f or {})), open(os.path.join(RES, 'fusion', tid(p) + '.json'), 'w'), ensure_ascii=False)
-        print(f"\n### {os.path.basename(p)[:70]}   (MIK {'oui' if mik else 'non'})")
+        print(f"\n### {os.path.basename(p)[:70]}")
         print(f"   START allin1 brut {err_raw:+.1f} mes. | fusion {err_fus:+.1f} mes.")
         if detail and f:
-            print('   ' + '  '.join(f"{x['name']}@S{ubar(x['t']):+.0f}{'*' if x['src']=='mik' else ''}" for x in f['sections']))
+            print('   ' + '  '.join(f"{x['name']}@S{ubar(x['t']):+.0f}" for x in f['sections']))
             print('   tes cues: ' + ', '.join(f"{c['name'] or '-'}@S{ubar(c['ms']/1000):+.0f}" for c in cues))
     e_raw = [abs(r['err_raw']) for r in rows if r['err_raw'] is not None]
     e_fus = [abs(r['err_fus']) for r in rows if r['err_fus'] is not None]

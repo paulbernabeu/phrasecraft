@@ -5,8 +5,8 @@ Rules (user, 2026-12-01):
     a 'verse' with no beat or no vocals (stem energy) counts as a BREAK;
   - candidates from START+MIN_BARS to START+MAX_S seconds, in time order -> OUT1, OUT2, ...;
   - name "OUT<n> <SECTION>" (+ " 16" when a break-like part lasts >= 12 bars, i.e. next track's 16 BARS fits);
-  - KEEP only the countdown ("n BARS") and START; every other cue on the pads after START (old OUT, MIK,
-    lime section cues, unnamed/personal cues) may be replaced. Personal cues are listed in the dry run.
+  - START and the countdown ("n BARS") are always kept; the other cues follow write_structure.replaceable
+    (keep mode: only PhraseCraft's own cues are replaced; replace mode: all of them, before START too).
 Source: results/<ALLIN1_MODEL>/<id>.json (allin1 + stem_rms), origin = the user's START cue on the Serato grid.
 Dry run by default. --write applies (Serato must be closed) and saves a byte-exact backup (patches.json).
 Usage: .venv/bin/python write_outs.py LIST.json [--write] [--backup DIR]
@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 import tags
 import out_eval as E
 from fusion import invert
-from write_sections import split_entries, cname, cms, cue, make_patch, is_mik
+from write_sections import split_entries, cname, cms, cue, make_patch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -28,16 +28,9 @@ BLK_DRUMS, BLK_BASS, BLK_BASS_ONLY = 6.0, 3.0, 12.0   # 4-bar block = break if b
 NAMES = {'chorus': 'CHORUS', 'inst': 'INSTRU', 'break': 'BREAK', 'bridge': 'BRIDGE', 'solo': 'SOLO', 'outro': 'OUTRO'}
 
 
-def keep(name):
-    """Kept: countdown, START and named personal cues (user 2026-12-02). Replaced: old OUT, MIK, unnamed, sections, exits."""
-    u = name.strip().upper()
-    return u in ('START', 'START ?') or re.fullmatch(r'\d+ ?BARS?', u) is not None or kind(name) == 'PERSO'
-
-
 def kind(name):
     u = name.strip().upper()
     if not u: return 'sans nom'
-    if is_mik(u): return 'MIK'
     if u in {'VERSE', 'CHORUS', 'INSTRU', 'BREAK', 'BRIDGE', 'SOLO', 'OUTRO', 'INTRO'}: return 'section'
     import cuenames
     if cuenames.is_exit(u): return 'OUT'                      # our exits, in any language
@@ -121,15 +114,12 @@ def plan(fp):
     start_pad = start[0][1][1]; S = cms(start[0][1]) / 1000
     # a magenta cue is always PhraseCraft's own (whatever its name: structure 'COUP16', 'BRK 29'...): replaceable.
     # Before the START, our old cues (structure written when the track had no START) are removed (recette 2026-12-06)
-    from write_structure import ours
-    stale = [i for i in range(0, start_pad) if i in cues and ours(cues[i][1])]
-    free = [i for i in range(start_pad + 1, 8) if i not in cues or not keep(cname(cues[i][1])) or ours(cues[i][1])]
+    from write_structure import replaceable
+    stale = [i for i in range(0, start_pad) if i in cues and replaceable(cues[i][1])]
+    free = [i for i in range(start_pad + 1, 8) if i not in cues or replaceable(cues[i][1])]
+    if not free and not stale: raise ValueError('pads pleins : tous les pads après le START sont pris par des cues gardés')
     kept_ms = [cms(e[1]) for i, e in cues.items() if i not in free]
     ch = []
-    for i in free:
-        if i in cues:
-            n = cname(cues[i][1]); k = kind(n)
-            pass
     chosen = []
     for c in candidates(r, ba, S):
         ms = int(round(c['t'] * 1000))
@@ -156,7 +146,7 @@ def plan(fp):
         newcues[pad] = cue(pad, ms, COLOR, name)
         m, s = divmod(c['t'] - S, 60)
         ch.append(f'pad{pad+1} {name:<16} S+{c["b"]:<3} ({int(m)}:{int(s):02d} après START, section {c["len"]} mes.)')
-    if not chosen: raise ValueError('aucune sortie trouvée : morceau laissé intact')
+    if not chosen and not stale: raise ValueError('aucune sortie trouvée : morceau laissé intact')
     if stale: ch.append('retirés (ancienne structure avant le START) : ' + ', '.join(cname(cues[i][1]) for i in stale))
     return make_patch(fp, raw, m2, text, payload, head, ents, tail, stale + free, newcues, ch)
 

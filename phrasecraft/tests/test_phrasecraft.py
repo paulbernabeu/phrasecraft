@@ -122,7 +122,59 @@ def changed_ranges(a, b):
 def cues(p): return tags.parse_markers2(tags.get_raw(p).get('Serato Markers2'))
 
 
+def put_cue(p, pad, ms, color, name):
+    """a cue the user would have placed in Serato (pad, position, colour, name) -> written in the copy."""
+    from write_sections import split_entries, cue
+    raw = tags.get_raw(p); m2 = raw.get('Serato Markers2')
+    text = m2[2:].split(b'\0')[0].decode('latin1'); payload = tags._b64(text); head = payload[:2]
+    ents, tail = split_entries(payload)
+    pt, ch, expect = EN._make_patch_orig(p, raw, m2, text, payload, head, ents, tail, [pad], {pad: cue(pad, ms, color, name)}, [])
+    assert EN._apply_plans([(p, pt, expect, 'test')], 'test')['written'] == 1
+
+
 # ------------------------------------------------------------------ tests
+def test_preview_all_pads_taken_then_replace_mode():
+    """all pads after START taken by the user's cues: keep mode says so (not 'no exit found'); the replace mode
+    preview shows what would be written."""
+    p = copy('flac')
+    try:
+        EN.save_settings(dict(replace_cues=False))
+        start = next(c for c in cues(p) if c['name'] in ('START', 'START ?'))
+        for pad in range(start['pad'], 8):                               # 0-based pad index after START
+            put_cue(p, pad, start['ms'] + 1000 * (pad + 1), '0000cc', f'MY{pad}')
+        EN._cache.clear(); v = EN.preview(p)
+        assert v.get('pads_full') and not v.get('proposed') and 'pads' in v['plan_error'], v.get('plan_error')
+        EN.save_settings(dict(replace_cues=True)); EN._cache.clear(); v = EN.preview(p)
+        assert v['replace_cues'] and any(c['color'] == EN.EXIT_COL for c in v['proposed']), v.get('plan_error')
+    finally:
+        EN.save_settings(dict(replace_cues=False))
+
+
+def test_cue_mode_keep_mine_or_replace_all():
+    """keep (default): a cue placed by the user (unnamed, any name: other tools' cues too) is never touched and only
+    the free pads are used; replace: every cue goes except START and the countdown."""
+    p = copy('flac')
+    try:
+        EN.save_settings(dict(replace_cues=False)); EN.write([p])
+        start = next(c for c in cues(p) if c['name'] in ('START', 'START ?'))
+        mine = next(c for c in cues(p) if c['color'] == EN.EXIT_COL and c['pad'] > start['pad'])
+        put_cue(p, mine['pad'] - 1, mine['ms'], '0000cc', '')            # the user's own unnamed cue on that pad
+        if 8 not in [c['pad'] for c in cues(p)]: put_cue(p, 7, cues(p)[-1]['ms'] + 2000, '00cc00', 'E5')  # another tool's
+        user = [(c['pad'], c['ms'], c['name']) for c in cues(p) if c['color'] in ('0000cc', '00cc00')]
+        anchors = [(c['pad'], c['ms'], c['name']) for c in cues(p) if c['name'] == 'START' or 'BAR' in c['name']]
+        EN.write([p])
+        now = [(c['pad'], c['ms'], c['name']) for c in cues(p)]
+        assert all(u in now for u in user), ('garder : cue perso perdu', user, now)
+        EN.save_settings(dict(replace_cues=True)); EN._cache.clear()
+        res = EN.write([p]); assert res['written'] == 1, res
+        now = [(c['pad'], c['ms'], c['name']) for c in cues(p)]
+        assert not any(c['color'] in ('0000cc', '00cc00') for c in cues(p)), ('remplacer : cue perso resté', now)
+        assert all(a in now for a in anchors), ('START / décompte perdu', anchors, now)
+        assert any(c['color'] == EN.EXIT_COL for c in cues(p)), 'aucune sortie écrite'
+    finally:
+        EN.save_settings(dict(replace_cues=False))
+
+
 def test_paths_data_folder():
     paths.ensure()
     for d in (paths.RESULTS, paths.PEAKS, paths.MODELS, paths.BACKUPS, paths.LOGS):
@@ -192,7 +244,7 @@ def test_rewrite_is_idempotent():
 def test_structure_without_start():
     p = copy('nostart'); stale(p); orig = sha(p)
     before = cues(p)
-    perso = [c['name'] for c in before if c['name'] and c['color'] != 'cc00cc' and c['name'] != 'MIK']
+    perso = [c['name'] for c in before if c['name'] and c['color'] != 'cc00cc']
     res = EN.write([p])
     assert res['written'] == 1, res
     after = cues(p)

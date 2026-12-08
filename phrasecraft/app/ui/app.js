@@ -95,12 +95,41 @@ async function loadCrates() {
     return `<details data-k="${esc(key)}" ${wasOpen.has(key) ? 'open' : ''}><summary ${pad}>${head}</summary>${html(k, depth + 1, key)}</details>`;
   }).join('');
   $('#crates').innerHTML = html(root, 0);
+  S.noCrates = !cr.some(c => c.parts[0] !== 'PhraseCraft');      // only PhraseCraft's own crates, or nothing at all
+  S.libOk = !S.noCrates || (await api('/api/version')).serato_ok;
+  if (S.noCrates) $('#crates').insertAdjacentHTML('afterbegin', libraryHelp(S.libOk));
+  $('#empty p').textContent = S.noCrates ? L(S.libOk ? 'Commence par créer une caisse dans Serato.' : 'Commence par installer Serato DJ Pro.')
+    : L('Coche une caisse à gauche, puis clique sur « Charger les caisses cochées ».');
   document.querySelectorAll('#crates input[type=checkbox]').forEach(i => { if (wasChecked.has(i.value)) i.checked = true; });
   $('#bLoadCrates').disabled = !$('#crates input:checked');
   $('#crates').addEventListener('toggle', () => localStorage.setItem('dz-open',
     JSON.stringify([...document.querySelectorAll('#crates details[open]')].map(d => d.dataset.k))), true);
   $('#crates').onchange = () => $('#bLoadCrates').disabled = !$('#crates input:checked');
 }
+/* no Serato library, or a library without any crate: say what to do instead of an empty panel */
+function libraryHelp(found) {
+  return found
+    ? `<div class="libHelp"><b>${L('Aucune caisse dans Serato')}</b>
+        <p>${L('PhraseCraft analyse les morceaux rangés dans tes caisses Serato.')}</p>
+        <p>${L('Dans Serato, crée une ou plusieurs caisses et glisses-y tes morceaux. Elles apparaîtront ici.')}</p>
+        <button type="button" data-lib="reload">${L('Actualiser')}</button></div>`
+    : `<div class="libHelp"><b class="bad">${L('Serato introuvable')}</b>
+        <p>${L('PhraseCraft ne trouve pas de bibliothèque Serato sur ce Mac.')}</p>
+        <p>${L('Installe Serato DJ Pro et ouvre-le une fois. Si ta bibliothèque est ailleurs (disque externe, dossier déplacé), choisis son dossier _Serato_.')}</p>
+        <button type="button" data-lib="pick">${L('Choisir le dossier…')}</button> <button type="button" data-lib="reload">${L('Actualiser')}</button></div>`;
+}
+async function pickSerato() {                     // Finder folder picker; true when a library was chosen
+  const r = await api('/api/pick_serato', {});
+  if (r.cancelled) return false;
+  if (r.error) { await info(`<h3>${L('Serato introuvable')}</h3><p>${esc(r.error)}</p>`); return false; }
+  return true;
+}
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-lib]'); if (!b) return;
+  if (b.dataset.lib === 'pick' && !await pickSerato()) return;
+  loadCrates().catch(ex => info(esc(ex.message)));
+});
+window.addEventListener('focus', () => { if (S.noCrates) loadCrates().catch(() => {}); });   // back from Serato: new crates show up
 $('#crateFilter').oninput = e => {
   const q = e.target.value.toLowerCase();
   document.querySelectorAll('label.crate').forEach(l => l.style.display = !q || l.dataset.name.includes(q) ? '' : 'none');
@@ -112,6 +141,8 @@ $('#bLoadCrates').onclick = async () => {
   busy('#bLoadCrates', L('Lecture…'), async () => addRows(await api('/api/tracks', {crates: ids})));
 };
 $('#bNew').onclick = () => busy('#bNew', L('Recherche…'), async () => {
+  if (S.noCrates && !S.libOk) return info(`<h3>${L('Serato introuvable')}</h3><p>${L('Installe Serato DJ Pro et ouvre-le une fois. Si ta bibliothèque est ailleurs (disque externe, dossier déplacé), choisis son dossier _Serato_ dans ⚙︎ Réglages.')}</p>`);
+  if (S.noCrates) return info(`<h3>${L('Aucune caisse à analyser')}</h3><p>${L('PhraseCraft analyse les morceaux rangés dans tes caisses Serato. Dans Serato, crée une ou plusieurs caisses et glisses-y tes morceaux.')}</p>`);
   const r = await api('/api/new');
   if (!r.length) info(`<h3>${L('Rien à analyser')}</h3><p>${L('Tous les morceaux des caisses choisies sont déjà analysés. Tu peux changer ces caisses dans ⚙︎ Réglages.')}</p>`);
   else addRows(r, true);
@@ -298,6 +329,10 @@ $('#bStop').onclick = async () => {
     await api('/api/stop', {});
 };
 $('#bWrite').onclick = () => writeFlow(target());
+/* what happens to the cues already on the pads: keep them (free pads only) or replace them all */
+const cueModeBox = (name, cur) => `<div class="cueMode">${[[false, 'Garder mes cues', 'PhraseCraft écrit seulement sur les pads libres. Ses propres anciens cues sont mis à jour, les tiens ne bougent pas.'],
+      [true, 'Tout remplacer', 'Tous les cues sont remplacés, même ceux que tu as placés. Le START et le décompte sont gardés.']].map(([v, t, m]) =>
+      `<label class="opt"><input type="radio" name="${name}" value="${v ? 1 : 0}" ${!!cur === v ? 'checked' : ''}><span>${L(t)}<span class="muted">${L(m)}</span></span></label>`).join('')}</div>`;
 async function writeFlow(paths) {
   const rs = paths.map(p => S.rows.get(p)).filter(r => r && r.analysis === 'ok' && r.writable);
   if (!rs.length) return info(`<h3>${L('Rien à écrire')}</h3><p>${L('Les morceaux choisis ne sont pas encore analysés, ou leur format n’est pas pris en charge.')}</p>`);
@@ -315,8 +350,11 @@ async function writeFlow(paths) {
       <span class="muted">${L('Seulement quand l’analyse est sûre. Les grilles à tempo variable ne sont pas touchées.')}</span></span></label>
     ${nst && S.startAuto !== 'off' ? `<label class="opt"><input type="checkbox" id="autoSure" checked><span>${L('Poser un START quand le détecteur est sûr')}
       <span class="muted">${L('Il s’appelle « START ? » pour que tu le vérifies. Pas sur les morceaux qui ont des cues perso.')}</span></span></label>` : ''}
-    <p class="muted">${L('Tes START, décomptes et cues nommés sont gardés. Les cues MIK, sans nom et les anciennes sorties sont remplacés. Tu pourras annuler.')}</p>`, [[L('Annuler')], [L('Écrire'), 'magenta']]);
+    <h4>${L('Cues déjà présents')}</h4>${cueModeBox('wMode', S.replaceCues)}
+    <p class="muted">${L('Tu pourras annuler l’écriture.')}</p>`, [[L('Annuler')], [L('Écrire'), 'magenta']]);
   if (k !== 1) return;
+  const rep = document.querySelector('input[name=wMode]:checked')?.value === '1';
+  if (rep !== !!S.replaceCues) { await api('/api/settings', {replace_cues: rep}); S.replaceCues = rep; }
   const auto_sure = !!document.querySelector('#autoSure')?.checked, fix_grid = !!document.querySelector('#fixGrid')?.checked;
   const starts = Object.fromEntries(rs.filter(r => S.starts[r.path]).map(r => [r.path, S.starts[r.path]]));
   const exclude = Object.fromEntries(rs.filter(r => S.excl[r.path]?.size).map(r => [r.path, [...S.excl[r.path]]]));
@@ -608,6 +646,14 @@ async function openPreview(p) {
   draw();
 }
 const same = (a, b) => a.name === b.name && Math.abs(a.ms - b.ms) <= 5;
+// the 'existing cues' setting, switchable right in the preview: the proposal is recomputed at once
+const pvMode = v => !v.duration ? '' : `<div class="pvMode"><span class="muted">${L('Cues déjà présents')}</span><span class="seg">${
+  [[0, 'Garder mes cues'], [1, 'Tout remplacer']].map(([k, t]) => `<button data-mode="${k}" class="${+!!v.replace_cues === k ? 'on' : ''}">${L(t)}</button>`).join('')}</span>${
+  v.pads_full ? `<span class="full">${esc(v.plan_error)} ${L('Choisis « Tout remplacer » pour voir ce que PhraseCraft écrirait.')}</span>` : ''}</div>`;
+function setMode(v) {          // own line above the cues: never pushed off screen by 8 full pads
+  let m = $('#pvModeRow'); if (!m) { m = document.createElement('div'); m.id = 'pvModeRow'; $('#pvCmp').before(m); }
+  m.innerHTML = pvMode(v);
+}
 function chips(p, v) {         // current vs proposed cues, one aligned column per position in the track
   const ex = S.excl[p] || new Set(), cur = v.current || [], pro = v.proposed || [];
   const el = $('#pvCmp');
@@ -615,7 +661,8 @@ function chips(p, v) {         // current vs proposed cues, one aligned column p
     const why = !v.duration ? L('pas encore analysé') : ((v.checks || []).some(c => GUIDE[c]) ? L('Rien à proposer pour l’instant. L’explication est juste en dessous.') : v.plan_error ? esc(v.plan_error) : L('Rien à proposer.'));
     el.innerHTML = `<div class="labs"><div>${L('Actuels')}</div><div>${L('Proposés')}</div></div><div class="cols">${
       cur.map(c => `<div class="col">${chip(c)}<span class="ghost"></span></div>`).join('') || '<div class="col"><span class="ghost"></span><span class="ghost"></span></div>'
-    }</div><div class="sum muted">${why}</div>`;
+    }</div>${v.pads_full ? '' : `<div class="sum muted">${why}</div>`}`;
+    setMode(v);
     return;
   }
   const near = (a, b) => Math.abs(a.ms - b.ms) <= 5;
@@ -637,6 +684,7 @@ function chips(p, v) {         // current vs proposed cues, one aligned column p
     : `<span class="dif">${[add && L(add > 1 ? '{n} nouveaux' : '{n} nouveau', {n: add}), chg && L(chg > 1 ? '{n} modifiés' : '{n} modifié', {n: chg}),
         del && L(del > 1 ? '{n} retirés' : '{n} retiré', {n: del})].filter(Boolean).join(' · ')}</span>`;
   el.innerHTML = `<div class="labs"><div>${L('Actuels')}</div><div>${L('Proposés')}</div></div><div class="cols">${cells}</div><div class="sum">${sum}</div>`;
+  setMode(v);
 }
 function chip(c, prop, struck, off) {
   const x = prop && c.color === 'cc00cc' ? `<i class="x" data-x="${c.ms}" title="${off ? L('Remettre ce cue') : L('Ne pas écrire ce cue, ni maintenant ni plus tard')}">${off ? '+' : '×'}</i>` : '';
@@ -765,7 +813,13 @@ function startRow(p, v) {
     render(); openPreview(p);
   };
 }
-document.addEventListener('click', e => {
+document.addEventListener('click', async e => {
+  const m = e.target.closest('.pvMode button[data-mode]');
+  if (m) {                                   // same setting as ⚙︎ Settings and the write window
+    const rep = m.dataset.mode === '1'; if (rep === !!S.pv?.replace_cues) return;
+    await api('/api/settings', {replace_cues: rep}); S.replaceCues = rep; openPreview(S.cur);
+    return;
+  }
   const x = e.target.closest('.x');
   if (x) {                                   // switch a proposed cue off / on (not written)
     const p = S.cur, ex = S.excl[p] ||= new Set(), ms = +x.dataset.x, on = !ex.has(ms);
@@ -1023,7 +1077,8 @@ $('#bSettings').onclick = async () => {
     <fieldset><legend>${L('Ta bibliothèque Serato')}</legend>
       <p class="muted">${L('Le dossier _Serato_ où se trouvent tes caisses.')}</p>
       <div class="row"><select id="sSerato">${cands.map(c => `<option ${c === st.serato_found ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
-        ${open.replace('{w}', 'serato')}</div>
+        ${open.replace('{w}', 'serato')} <button type="button" id="sPickSerato">${L('Choisir…')}</button></div>
+      ${ver.serato_ok ? '' : `<p class="bad">${L('Aucune bibliothèque Serato trouvée. Installe Serato DJ Pro et ouvre-le une fois, ou choisis le dossier _Serato_ s’il est ailleurs.')}</p>`}
     </fieldset>
     <fieldset><legend>${L('Morceaux à analyser')}</legend>
       <p class="muted">${L('Le bouton « Non analysés » cherche dans ces caisses. Si aucune n’est cochée, il cherche partout.')}</p>
@@ -1033,6 +1088,10 @@ $('#bSettings').onclick = async () => {
       <p class="muted">${L('Les endroits où enchaîner le morceau suivant : refrain, break, instru, pont, solo ou outro. Jamais sur un couplet.')}</p>
       <label>${L('Pas de sortie avant {n} mesures après le START', {n: `<input type="number" id="sMin" min="4" max="64" step="4" value="${st.exit_min_bars}" style="width:60px">`})}</label>
       <label>${L('ni après {n} minutes', {n: `<input type="number" id="sMax" min="1" max="10" step="0.5" value="${st.exit_max_min}" style="width:60px">`})}</label>
+    </fieldset>
+    <fieldset><legend>${L('Cues déjà présents')}</legend>
+      <p class="muted">${L('Ce que fait l’écriture avec les cues qui sont déjà sur les pads. Tu peux aussi le choisir à chaque écriture.')}</p>
+      ${cueModeBox('sMode', st.replace_cues)}
     </fieldset>
     <fieldset><legend>${L('Décompte avant le START')}</legend>
       <label><input type="checkbox" id="sComplete" ${st.complete_countdown ? 'checked' : ''}> ${L('Ajouter les décomptes qui manquent')}</label>
@@ -1061,6 +1120,14 @@ $('#bSettings').onclick = async () => {
       <div class="muted">${L('Espace libre : {n} Go', {n: ver.free_gb})}</div>
     </fieldset>`, [[L('Fermer')], [L('Enregistrer'), 'primary']]);
   cueNamesWire(st);
+  $('#sPickSerato').onclick = async () => {        // saved right away: the crate list follows at once
+    const r = await api('/api/pick_serato', {});
+    if (r.cancelled) return;
+    const fs = $('#sSerato').closest('fieldset'); fs.querySelector('p.bad')?.remove();
+    if (r.error) return fs.insertAdjacentHTML('beforeend', `<p class="bad">${esc(r.error)}</p>`);
+    const sel = $('#sSerato'); if (![...sel.options].some(o => o.value === r.picked)) sel.add(new Option(r.picked, r.picked));
+    sel.value = r.picked; loadCrates().catch(() => {});
+  };
   const k = await dlgP;
   if (k !== 1) return;
   const sel = $('#sSerato')?.value;
@@ -1068,9 +1135,11 @@ $('#bSettings').onclick = async () => {
   const lang = $('#sLang').value;
   await api('/api/settings', {new_roots: [...document.querySelectorAll('input[name=root]:checked')].map(i => i.value),
     exit_min_bars: +$('#sMin').value, exit_max_min: +$('#sMax').value, complete_countdown: $('#sComplete').checked,
+    replace_cues: document.querySelector('input[name=sMode]:checked')?.value === '1',
     serato_crates: $('#sCrates').checked, ...cueNamesValue(st), ...(lang !== LANG ? {lang} : {}),
     start_auto: document.querySelector('input[name=sAuto]:checked').value});
   S.startAuto = document.querySelector('input[name=sAuto]:checked').value;
+  S.replaceCues = document.querySelector('input[name=sMode]:checked')?.value === '1';
   if (lang !== LANG) location.reload();            // every text is drawn again in the new language
 };
 function learningPanel(ln, rt, co) {        // what the START detector learnt, in plain words (new users first)
@@ -1201,7 +1270,7 @@ async function guide(v, st) {
     sessionStorage.setItem(GUIDE_KEY, JSON.stringify(g));
   };
   const lib = v.serato_ok ? L('Bibliothèque Serato : {d}', {d: esc(v.serato)})
-    : `<b class="bad">${L('Bibliothèque Serato introuvable.')}</b> ${L('Ouvre Serato une fois, puis choisis-la dans ⚙︎ Réglages.')}`;
+    : `<b class="bad">${L('Bibliothèque Serato introuvable.')}</b> ${L('Installe Serato DJ Pro et ouvre-le une fois. Si ta bibliothèque est ailleurs (disque externe, dossier déplacé), choisis son dossier _Serato_ dans ⚙︎ Réglages.')}`;
   const screens = [
     () => `<div class="g-logo"><img src="/ui/brand/mark.svg" alt=""><span class="word">Phrase<b>Craft</b></span></div>
       <h3>${L('Bienvenue dans PhraseCraft')}</h3>
@@ -1269,7 +1338,7 @@ async function guide(v, st) {
 async function welcome() {
   const v = await api('/api/version'); $('#ver').textContent = v.version;
   const st = await api('/api/settings').catch(() => ({}));
-  S.startAuto = st.start_auto;
+  S.startAuto = st.start_auto; S.replaceCues = !!st.replace_cues;
   if (!v.first_run) return;
   await guide(v, st);
 }

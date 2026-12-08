@@ -24,7 +24,7 @@ instrumentals, outro) and writes ready-to-mix cue points straight into Serato:
 - **Full structure** (`INTRO`, `VERS 8`, `CHOR 16`…) for tracks without a START.
 - **Beatgrid check**: flags grids whose downbeat or BPM is off, and fixes the simple cases.
 
-Every cue lands exactly on a beat of your Serato grid. Your own cues, START and countdowns are kept. Every write is
+Every cue lands exactly on a beat of your Serato grid. Your own cues are kept unless you choose to replace them. Every write is
 backed up and **can be undone byte for byte**. Nothing is uploaded: the models run on your Mac.
 
 <p align="center"><img src="docs/img/screenshot-exits.png" width="900" alt="PhraseCraft: a track with its START, 16/8/4 BARS countdown and exit cues"></p>
@@ -112,8 +112,9 @@ It reads your Serato library, writes only to the tracks you choose, and keeps it
 patch is checked (same file size, cues read back). Undo restores the exact previous bytes; a file changed in Serato
 since then is left alone.
 
-**What happens to my own cues?** Kept: your START, your countdowns and every cue you named yourself. Replaced: unnamed
-cues and PhraseCraft's own earlier cues.
+**What happens to my own cues?** You choose, at each write or in ⚙︎ Settings. **Keep my cues** (default): every cue
+you placed, named or not, and cues from other tools stay where they are; PhraseCraft only writes on free pads and
+updates its own earlier cues. **Replace everything**: all cues are replaced except your START and countdown.
 
 **Can I rename the cues?** Yes. Preset names in English, French and Spanish, or your own (6 characters max), in
 the start guide or ⚙︎ Settings. START and `N BARS` never change.

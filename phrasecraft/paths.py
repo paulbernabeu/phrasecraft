@@ -12,7 +12,7 @@
 """
 import shutil, glob, json, os
 
-VERSION = '0.5.0'
+VERSION = '0.5.1'
 MIN_FREE_GB = 2.0          # free disk space needed to analyse (temporary audio + stems)
 
 HOME = os.path.expanduser('~')
@@ -69,11 +69,19 @@ def start_model_path():
     return f if os.path.exists(f) else BUNDLED_MODEL
 
 
+def is_serato_library(d):
+    """a Serato library folder: Serato makes 'database V2' on first launch, 'Subcrates' with the first crate."""
+    return bool(d) and (os.path.isdir(os.path.join(d, 'Subcrates')) or os.path.isfile(os.path.join(d, 'database V2')))
+
+
 def serato_candidates():
-    """Serato library folders on this Mac: ~/Music/_Serato_ and the _Serato_ folder of each external drive."""
+    """Serato library folders on this Mac: ~/Music/_Serato_, the _Serato_ folder of each external drive, and the
+    one picked by hand in settings."""
     if os.environ.get('PHRASECRAFT_SERATO'): return [os.environ['PHRASECRAFT_SERATO']]     # imposed (tests): nothing else offered
-    c = [os.path.join(HOME, 'Music', '_Serato_')] + sorted(glob.glob('/Volumes/*/_Serato_'))
-    return [d for d in c if os.path.isdir(os.path.join(d, 'Subcrates')) or os.path.isfile(os.path.join(d, 'database V2'))]
+    try: chosen = json.load(open(SETTINGS)).get('serato_dir')
+    except (OSError, ValueError): chosen = None
+    c = [os.path.join(HOME, 'Music', '_Serato_')] + sorted(glob.glob('/Volumes/*/_Serato_')) + ([chosen] if chosen else [])
+    return list(dict.fromkeys(d for d in c if is_serato_library(d)))
 
 
 def serato_dir():

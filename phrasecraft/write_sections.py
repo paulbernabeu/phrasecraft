@@ -2,8 +2,7 @@
 
 Source: results/fusion/<id>.json (fusion.py). Rules (user, 2026-12-01):
   - countdown 16/8/4/START, OUT (pad 8) and personal cues are NEVER touched;
-  - a pad is writable only if it sits after the START pad, before pad 8, and is empty or holds a MIK cue
-    (MIK / E<n> / Cue <n> / Energy <n>) -> MIK cues there are replaced;
+  - a pad is writable only if it sits after the START pad, before pad 8, and is empty;
   - sections closer than MIN_AFTER_START bars to START are ignored (first chorus is usually on START);
   - picks = the next section changes after START in time order (user plays short, rarely reaches the outro).
 Same-length in-place patch of Serato Markers2 (+ Markers_ legacy pads 1-5 mirrored for MP3/WAV: Serato reads them first).
@@ -17,7 +16,7 @@ import tags
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import paths
-COLOR = '88cc00'            # lime: free in palette v2 (countdown jaune/vert/bleu, START rouge, OUT rose, MIK/perso marine)
+COLOR = '88cc00'            # lime: free in palette v2 (countdown jaune/vert/bleu, START rouge, OUT rose)
 MIN_AFTER_START = 8         # bars
 NAMES = {'break': 'BREAK', 'bridge': 'BRIDGE', 'inst': 'INSTRU', 'solo': 'SOLO', 'verse': 'VERSE',
          'chorus': 'CHORUS', 'outro': 'OUTRO', 'intro': 'INTRO'}
@@ -27,11 +26,6 @@ BREAKLIKE = {'break', 'bridge', 'inst', 'solo'}
 def tid(p):
     import hashlib
     return hashlib.md5(p.encode('utf8')).hexdigest()[:16]
-
-
-def is_mik(n):
-    u = n.strip().upper()
-    return u == 'MIK' or re.fullmatch(r'(E|ENERGY )\d+|CUE \d+', u) is not None
 
 
 def pick_sections(secs, start_t, beat_at):
@@ -69,7 +63,7 @@ def split_entries(payload):
     return ents, payload[p:]
 
 def chunk_pref(ext, data):
-    """WAV / AIFF can hold two ID3 chunks ('id3 ' written by Serato in WAV, 'ID3 ' by Serato in AIFF and by MIK):
+    """WAV / AIFF can hold two ID3 chunks ('id3 ' written by Serato in WAV, 'ID3 ' by Serato in AIFF and by other tools):
     patch the one tags.get_raw reads. WAV: lowercase first; AIFF: uppercase first (lowercase if it is the only one)."""
     if ext == '.wav': return lambda k: data.rfind(b'id3 ', 0, k) > data.rfind(b'ID3 ', 0, k)
     if ext in ('.aif', '.aiff') and b'ID3 ' in data and b'id3 ' in data:
@@ -109,7 +103,7 @@ def plan(fp):
     start = [e for e in cues.values() if cname(e[1]).strip().upper() == 'START']
     if not start: raise ValueError('pas de START')
     start_pad = start[0][1][1]; start_t = cms(start[0][1]) / 1000
-    free = [i for i in range(start_pad + 1, 7) if i not in cues or is_mik(cname(cues[i][1]))]
+    free = [i for i in range(start_pad + 1, 7) if i not in cues]
     picks = pick_sections(fu['sections'], start_t, ba)
     existing = [cms(e[1]) for i, e in cues.items() if i not in free]
     chosen = []

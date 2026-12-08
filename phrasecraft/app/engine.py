@@ -126,6 +126,7 @@ DEFAULTS = dict(new_roots=list(NEW_ROOTS), serato_dir='',
                 exit_max_min=5.0,      # last exit at most N minutes after START
                 start_auto='prudent',  # automatic 'START ?' when writing: prudent = top 25 % (~84 % exact), normal = top 50 % (~73 %), off
                 complete_countdown=False,   # tracks with a START: add the usual 16/8/4 BARS missing that fit
+                replace_cues=False,    # True: a write replaces every cue (START + countdown kept); False: only free pads + our own cues
                 serato_crates=True,    # keep the 'PhraseCraft' crates (what to check in Serato) up to date
                 lang='fr',             # language of the app: fr | en | es
                 cue_lang='fr',         # language of the cue names written (presets in cuenames.py)
@@ -205,6 +206,7 @@ def rows(mapping):
 def _apply_settings():
     st = settings()
     WO.MIN_BARS = int(st['exit_min_bars']); WO.MAX_S = float(st['exit_max_min']) * 60
+    WS.REPLACE_ALL = bool(st.get('replace_cues'))
 
 
 # cues the user switched off in the preview: dropped right before the patch is built (all planners go through here)
@@ -464,7 +466,8 @@ def preview(p, start=None):
             out['proposed'] = [dict(c, bar=bar(c['ms'])) for c in _cues_from_patch(p, pt)]
             out['log'] = [c for c in ch if 'Markers_' not in c]
         except Exception as ex:
-            out['plan_error'] = human_error(ex)
+            out['plan_error'] = human_error(ex); out['pads_full'] = 'pads pleins' in str(ex)
+        out['replace_cues'] = bool(settings().get('replace_cues'))
         if ba and out.get('sections'):     # sections aligned on the grid and on the cues shown (proposed, else current)
             out['sections'] = align_sections(out['sections'], ba, out['duration'], out.get('proposed') or cur)
     if 'checks' not in out:                 # not analysed / analysis failed: still say why it is in a PhraseCraft crate
@@ -488,6 +491,7 @@ _PLAIN = [
     (r'vérification après écriture', 'Les cues relus après l’écriture ne sont pas ceux attendus. Relance l’écriture.'),
     (r'analyse en erreur', 'L’analyse de ce morceau a échoué. Relance l’analyse.'),
     (r'pas analysé', 'Pas encore analysé.'),
+    (r'pads pleins', 'Tous les pads sont pris par tes cues. En mode « Garder mes cues », il n’y a rien à écrire.'),
     (r'aucune sortie', 'Aucune sortie trouvée après le START.'),
     (r'aucune section', 'Aucune section trouvée.'),
     (r'format non géré', 'Format non pris en charge. PhraseCraft lit et écrit les MP3, FLAC, WAV et AIFF.'),
@@ -722,7 +726,7 @@ def _m2_cues(p, raw_block):
 
 def track_history(p):
     """the writes that changed this track, newest first, each with what it changed:
-    [{dir, name, when, kind, restorable, changes: ['pad 5 : MIK → REF 8', ...]}]."""
+    [{dir, name, when, kind, restorable, changes: ['pad 5 : CUE → REF 8', ...]}]."""
     out = []
     for d in paths.backup_dirs():                      # newest first
         f = os.path.join(d, 'patches.json')

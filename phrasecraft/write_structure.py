@@ -2,8 +2,11 @@
 
   - pads 1..8 in time order, one cue per section change: INTRO, COUP n, REF n, PONT n, BRK n, INS n, SOLO n, FIN n
     (n = section length in bars; name <= 6 chars like the exits: REF 16, COUP16);
-  - replaced: MIK, unnamed cues, our own previous structure/exit cues; KEPT: every other named cue (user's
-    intro/couplet/refrain/transition...). A section within 1 beat of a kept cue is skipped;
+  - two modes (setting 'replace_cues', chosen when writing):
+      keep (default): only PhraseCraft's own previous cues are replaced, every other cue (named or not, placed by
+        the user or by another tool) is kept and only the free pads are used;
+      replace: every cue is replaced, except START and the n BARS countdown (the anchor of the exits).
+    A section within 1 beat of a kept cue is skipped;
   - > 8 sections: the first ones; color magenta cc00cc;
   - sections = allin1 (fusion.fuse: phrase snap 8/4 bars on the Serato grid) + verse->break relabel by stem energy.
 Dry run by default; --write = Serato closed + backup patches.json (same format as write_outs.py).
@@ -15,7 +18,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 import tags
 import out_eval as E
 from fusion import fuse
-from write_sections import split_entries, cname, cms, cue, make_patch, is_mik
+from write_sections import split_entries, cname, cms, cue, make_patch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -24,6 +27,7 @@ COLOR = 'cc00cc'
 SHORT = {'intro': 'INTRO', 'verse': 'COUP', 'chorus': 'REF', 'bridge': 'PONT', 'break': 'BRK', 'inst': 'INS',
          'solo': 'SOLO', 'outro': 'FIN'}
 ALL = False
+REPLACE_ALL = False     # app setting 'replace_cues': every cue but START / countdown is replaceable
 MIN_LEN = 4   # bars: shorter sections are absorbed by the previous one
 
 
@@ -34,9 +38,18 @@ def ours(e):
     return e[7:10].hex() == COLOR and cuenames.is_ours_name(u)          # our names in any language
 
 
+def anchor(e):
+    """START and the n BARS countdown: never replaced by a write (the exits are computed from them)."""
+    u = cname(e).strip().upper()
+    return u in ('START', 'START ?') or re.fullmatch(r'\d+ ?BARS?', u) is not None
+
+
 def replaceable(e):
-    n = cname(e)
-    return not n.strip() or is_mik(n) or ours(e)
+    """keep mode: only our own cues (magenta + our names, or an exit name of ours in any colour);
+    replace mode: every cue but the anchors."""
+    if anchor(e): return False
+    import cuenames
+    return REPLACE_ALL or ours(e) or cuenames.is_exit(cname(e))
 
 
 def label_name(lab, n):
@@ -45,7 +58,7 @@ def label_name(lab, n):
 
 
 def structure(fp, r):
-    f = fuse(fp, r, None)
+    f = fuse(fp, r)
     if not f: return []
     secs = [dict(x) for x in f['sections'] if x['label'] in SHORT]
     end = r['segments'][-1]['end']
@@ -92,6 +105,7 @@ def plan(fp):
         if 'START' in names or any(re.fullmatch(r'\d+ ?BARS?', n) for n in names):
             raise ValueError('a BARS/START : utiliser write_outs.py')
         free = [i for i in range(8) if i not in cues or replaceable(cues[i][1])]
+        if not free: raise ValueError('pads pleins : les 8 pads sont pris par des cues gardés')
     kept_ms = [cms(e[1]) for i, e in cues.items() if i not in free]
     chosen = []
     user_intro = any(cname(e[1]).strip().upper() == 'INTRO' for i, e in cues.items() if i not in free)
@@ -102,7 +116,7 @@ def plan(fp):
         chosen.append(s)
         if len(chosen) == len([i for i in free if i < 8]): break
     if not chosen: raise ValueError('aucune section : morceau laissé intact')
-    while True:     # tag full (many short MIK names replaced by longer ones): drop the last sections
+    while True:     # tag full (many short names replaced by longer ones): drop the last sections
         try: return build(fp, raw, m2, text, payload, head, ents, tail, free, cues, chosen)
         except ValueError as ex:
             if 'pas assez de place' not in str(ex) or len(chosen) <= 1: raise
