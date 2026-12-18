@@ -180,10 +180,12 @@ def status(p, where=''):
     if p in _cache and _cache[p][0] == m: return dict(_cache[p][1], where=where)
     row = dict(path=p, title=os.path.splitext(os.path.basename(p))[0], where=where, analysis=analysis_state(p),
                writable=p.lower().endswith(WRITABLE))
-    try:
-        cues = tags.parse_markers2(tags.get_raw(p).get('Serato Markers2')) if row['writable'] else []
-    except Exception:
-        cues = []
+    try: raw = tags.get_raw(p) if row['writable'] else {}
+    except Exception: raw = {}
+    try: cues = tags.parse_markers2(raw.get('Serato Markers2'))
+    except Exception: cues = []
+    # never analysed in Serato (no grid): PhraseCraft needs Serato's grid to place the cues; the list says so
+    row['nogrid'] = row['writable'] and 'Serato BeatGrid' not in raw and 'Serato Tempo Map' not in raw
     names = [c['name'].strip().upper() for c in cues]
     row['start'] = 'START' in names or 'START ?' in names
     row['auto_start'] = 'START ?' in names
@@ -261,7 +263,15 @@ def _plan(p, start=None, exclude=None, show_refused=False):
     exclude = positions (ms) of proposed cues switched off in the preview; the user's lasting refusals (×) are always
     left out, except for the preview (show_refused) which shows them struck through, with + to put them back."""
     _EXCL['ms'] = exclude or None; _EXCL['show_refused'] = show_refused
-    try: return _plan_inner(p, start)
+    try:
+        if not m2_missing(p): return _plan_inner(p, start)
+        # no cue zone yet (Serato 5 makes none for a FLAC that never had a cue, even once loaded): planned on a copy in
+        # memory holding an empty zone like Serato's; one patch then writes the zone and the cues together
+        data = open(p, 'rb').read(); v = with_empty_m2(p, data)
+        tags.VIRTUAL[p] = v
+        try: pt, ch, expect, mode = _plan_inner(p, start)
+        finally: tags.VIRTUAL.pop(p, None)
+        return _merged(data, v, pt), ['zone des cues créée'] + ch, expect, mode
     finally: _EXCL['ms'] = None; _EXCL['show_refused'] = False
 
 
@@ -292,6 +302,7 @@ def _plan_inner(p, start=None):
     _apply_settings()
     try: g = grid_check(p)                     # never place cues on a grid whose beats do not fall on the music
     except Exception: g = None
+    if g and g['state'] == 'none': raise ValueError('pas de grille Serato')
     if g and g['state'] in ('redo', 'flex') and not accepted(p, 'grid'):
         raise ValueError('la grille Serato ne colle pas à la musique : refais-la (Lucid) avant d’écrire les cues, '
                          'ou indique « La grille est bonne pour moi »')
@@ -313,12 +324,106 @@ def _is_ours(c):
 
 
 def _cues_from_patch(p, pt):
-    new = pt[0][2]
+    new = getattr(pt, 'm2', None) or pt[0][2]
     if p.lower().endswith('.flac'):
         outer = tags._b64(new.decode('latin1'))
         k = outer.index(b'Serato Markers2\0') + len(b'Serato Markers2\0')
         new = outer[k:]
     return tags.parse_markers2(new)
+
+
+# ---------------- cue zone (Serato Markers2) created when Serato never made one ----------------
+# Serato's own empty zone (COLOR + BPMLOCK, 470 bytes) and its empty legacy Markers_ (MP3 / WAV / AIFF), byte for byte.
+M2_EMPTY = (b'\x01\x01AQFDT0xPUgAAAAAEAP///0JQTUxPQ0sAAAAAAQA=').ljust(470, b'\0')
+MK_EMPTY = bytes.fromhex('02050000000e' + ('7f7f7f7f7f7f7f7f7f7f007f7f7f7f7f000000000000' * 5)
+                         + ('7f7f7f7f7f7f7f7f7f7f007f7f7f7f7f000000000300' * 9) + '077f7f7f')
+GEOB_HEAD = b'\x00application/octet-stream\x00\x00'          # latin1, mime, empty file name
+NO_ROOM = 'pas de place dans le fichier pour la zone des cues'
+
+
+class _Created(list):
+    """patches of a track whose cue zone is created: m2 = the new zone, as _cues_from_patch reads it."""
+    m2 = None
+
+
+def m2_missing(p):
+    return p.lower().endswith(WRITABLE) and os.path.exists(p) and 'Serato Markers2' not in tags.get_raw(p)
+
+
+def with_empty_m2(p, data):
+    """the file's bytes with an empty Serato cue zone added in the room Serato keeps in its tags (FLAC padding block,
+    ID3 padding): same size, audio and every other tag untouched."""
+    ext = os.path.splitext(p)[1].lower()
+    if ext == '.flac': return _flac_add_m2(data)
+    if ext == '.mp3':
+        if data[:3] != b'ID3': raise ValueError(NO_ROOM + ' (pas de tag ID3)')
+        return _id3_add_m2(data, 0)
+    import struct
+    big = ext != '.wav'; pos = 12; chunks = {}
+    while pos + 8 <= len(data):
+        cid = data[pos:pos + 4]; cs = struct.unpack('>I' if big else '<I', data[pos + 4:pos + 8])[0]
+        if cid in (b'id3 ', b'ID3 '): chunks.setdefault(cid, pos + 8)
+        pos += 8 + cs + (cs & 1)
+    order = (b'id3 ', b'ID3 ') if ext == '.wav' else (b'ID3 ', b'id3 ')      # the chunk tags.get_raw reads
+    o = next((chunks[c] for c in order if c in chunks), None)
+    if o is None: raise ValueError(NO_ROOM + ' (pas de tag ID3)')
+    return _id3_add_m2(data, o)
+
+
+def _flac_add_m2(data):
+    import struct
+    from write_sections import encode
+    blocks, end = _flac_meta(data)
+    vi = [i for i, b in enumerate(blocks) if b[0] == 4]; pi = [i for i, b in enumerate(blocks) if b[0] == 1]
+    if len(vi) != 1 or not pi: raise ValueError(NO_ROOM + ' (FLAC sans réserve)')
+    val = encode(b'application/octet-stream\0\0Serato Markers2\0' + M2_EMPTY, (False, 72, True))   # Serato 5 style
+    blk = blocks[vi[0]][1]
+    vl = struct.unpack('<I', blk[:4])[0]; n = struct.unpack('<I', blk[4 + vl:8 + vl])[0]
+    item = b'SERATO_MARKERS_V2=' + val.encode()
+    q = 8 + vl
+    for _ in range(n): q += 4 + struct.unpack('<I', blk[q:q + 4])[0]
+    blocks[vi[0]][1] = blk[:4 + vl] + struct.pack('<I', n + 1) + blk[8 + vl:q] + struct.pack('<I', len(item)) + item + blk[q:]
+    grow = 4 + len(item); pad = blocks[pi[-1]]
+    if len(pad[1]) < grow: raise ValueError(NO_ROOM + f' (réserve FLAC {len(pad[1])} o)')
+    pad[1] = b'\0' * (len(pad[1]) - grow)
+    meta = b''.join(bytes([(t & 0x7f) | (0x80 if i == len(blocks) - 1 else 0)]) + len(b).to_bytes(3, 'big') + b
+                    for i, (t, b) in enumerate(blocks))
+    assert len(meta) == end - 4
+    return data[:4] + meta + data[end:]
+
+
+def _id3_add_m2(data, o):
+    """add GEOB 'Serato Markers2' (and an empty 'Serato Markers_' if missing) into the padding of the ID3 tag at o."""
+    v, flags = data[o + 3], data[o + 5]
+    if data[o:o + 3] != b'ID3' or v not in (3, 4) or flags & 0xc0: raise ValueError(NO_ROOM + ' (tag ID3 non géré)')
+    size = tags._syncsafe(data[o + 6:o + 10]); body = data[o + 10:o + 10 + size]
+    enc = (lambda n: n.to_bytes(4, 'big')) if v == 3 else (lambda n: bytes([(n >> 21) & 0x7f, (n >> 14) & 0x7f, (n >> 7) & 0x7f, n & 0x7f]))
+    dec = (lambda b: int.from_bytes(b, 'big')) if v == 3 else tags._syncsafe
+    i, descs = 0, set()
+    while i + 10 <= len(body) and body[i] != 0:
+        fs = dec(body[i + 4:i + 8])
+        if body[i:i + 4] == b'GEOB': descs.add(body[i + 10:i + 10 + fs].split(b'\0')[3])
+        i += 10 + fs
+    add = b''
+    for desc, payload in ((b'Serato Markers_', MK_EMPTY), (b'Serato Markers2', M2_EMPTY)):
+        if desc in descs: continue
+        fr = GEOB_HEAD + desc + b'\0' + payload
+        add += b'GEOB' + enc(len(fr)) + b'\0\0' + fr
+    if any(body[i:]) or len(body) - i < len(add): raise ValueError(NO_ROOM + f' (réserve ID3 {len(body) - i} o)')
+    nbody = body[:i] + add + body[i + len(add):]
+    return data[:o + 10] + nbody + data[o + 10 + size:]
+
+
+def _merged(data, v, pt):
+    """the plan made on v (= data + empty zone) as patches of the file as it is now: one block, same size."""
+    out = bytearray(v)
+    for k, o, n in pt:
+        assert out[k:k + len(o)] == o and len(o) == len(n); out[k:k + len(n)] = n
+    a = next(i for i in range(len(data)) if data[i] != out[i])
+    b = len(data) - next(i for i in range(len(data)) if data[-1 - i] != out[-1 - i])
+    res = _Created([(a, data[a:b], bytes(out[a:b]))])
+    res.m2 = pt[0][2] if pt else None
+    return res
 
 
 PEAK_HOP = 0.02    # s
@@ -485,6 +590,7 @@ _PLAIN = [
     (r'grille non recalable|plusieurs marqueurs|plusieurs segments|grille flexible', 'Cette grille ne peut pas être recalée automatiquement. Corrige-la dans Serato.'),
     (r'réserve|padding', 'Pas assez de place dans le fichier pour la nouvelle grille.'),
     (r'place dans le tag', 'Plus de place pour de nouveaux cues dans ce fichier. Retire un ou deux cues dans Serato.'),
+    (r'pas de place dans le fichier pour la zone des cues', 'Pas de place dans ce fichier pour ajouter des cues. Dans Serato, pose un cue sur le morceau, ferme Serato, puis recommence.'),
     (r'pas de Markers2', 'Serato n’a pas encore préparé ce morceau. Charge-le une fois dans Serato, puis recommence.'),
     (r'base64|longueur FLAC|trouvé \d+ fois|introuvable|Markers_|ID3 non géré', 'Format de tag inattendu : PhraseCraft préfère ne pas modifier ce fichier.'),
     (r'modifié entre-temps', 'Le fichier a changé pendant l’écriture. Relance l’écriture.'),
@@ -584,7 +690,8 @@ def write(files, progress=None, starts=None, auto_sure=False, exclude=None):
         _awaiting_note(errors, files)
         _crates_after(files, errors, progress); return dict(written=0, unchanged=len(same), errors=errors, backup=None)
     bk = paths.new_backup('cues')
-    json.dump([dict(path=p, offset=k, orig_hex=o.hex(), new_hex=n.hex(), mode=mode)
+    json.dump([dict(path=p, offset=k, orig_hex=o.hex(), new_hex=n.hex(), mode=mode,
+                    **(dict(created=True, m2_hex=pt.m2.hex()) if getattr(pt, 'm2', None) else {}))
                for p, pt, _, mode in plans for k, o, n in pt],
               open(os.path.join(bk, 'patches.json'), 'w'), ensure_ascii=False, indent=0)
     done = 0
@@ -742,8 +849,9 @@ def track_history(p):
             changes = [xs[0].get('mode') or 'grille recalée']
         else:
             try:
-                before = {c['pad']: c for c in _m2_cues(p, bytes.fromhex(xs[0]['orig_hex']))}
-                after = {c['pad']: c for c in _m2_cues(p, bytes.fromhex(xs[0]['new_hex']))}
+                created = xs[0].get('created')          # cue zone made by this write: no cue before
+                before = {} if created else {c['pad']: c for c in _m2_cues(p, bytes.fromhex(xs[0]['orig_hex']))}
+                after = {c['pad']: c for c in _m2_cues(p, bytes.fromhex(xs[0]['m2_hex' if created else 'new_hex']))}
                 for k in sorted(set(before) | set(after)):
                     a, b = before.get(k), after.get(k)
                     na = (a.get('name') or tr('sans nom')) if a else None; nb = (b.get('name') or tr('sans nom')) if b else None
@@ -781,6 +889,7 @@ def start_proposal(p):
     m = start_model()
     if not m or analysis_state(p) != 'ok': return None
     r = json.load(open(result_file(p))); raw = tags.get_raw(p); _, ba = tags.grid_beat_times(p, raw)
+    if ba is None: return None                       # no Serato grid: no bar to propose
     cands, sure = SE.predict(r, ba, m)
     lvl = settings()['start_auto']
     if lvl == 'normal' and 'conf_pct' in m: sure = bool(cands and cands[0][1] >= m['conf_pct']['50'])
@@ -828,7 +937,7 @@ def grid_check(p):
     raw = tags.get_raw(p)
     try: _, ba = tags.grid_beat_times(p, raw)
     except Exception: ba = None
-    if ba is None: return dict(state='redo', why='pas de grille Serato')
+    if ba is None: return dict(state='none', why='pas de grille Serato')     # never analysed in Serato
     b = np.array([ba(t) for t in r.get('downbeats', [])])
     if len(b) < 8: return None
     from collections import Counter
@@ -1132,7 +1241,7 @@ def corrections():
         if not os.path.exists(p): continue
         w = None
         for x in xs:
-            n = bytes.fromhex(x['new_hex'])
+            n = bytes.fromhex(x.get('m2_hex') or x['new_hex'])
             try:
                 if p.lower().endswith('.flac'):
                     o = tags._b64(n.decode('latin1')); m2 = o[o.index(b'Serato Markers2\0') + 16:]
@@ -1217,7 +1326,8 @@ def _apply_plans(plans, kind):
     if serato_open(): raise RuntimeError('Serato est ouvert : ferme-le avant d’écrire')
     if not plans: return dict(written=0, errors=[], backup=None)
     bk = paths.new_backup(kind)
-    json.dump([dict(path=p, offset=k, orig_hex=o.hex(), new_hex=n.hex(), mode=mode)
+    json.dump([dict(path=p, offset=k, orig_hex=o.hex(), new_hex=n.hex(), mode=mode,
+                    **(dict(created=True, m2_hex=pt.m2.hex()) if getattr(pt, 'm2', None) else {}))
                for p, pt, _, mode in plans for k, o, n in pt], open(os.path.join(bk, 'patches.json'), 'w'), indent=0)
     done, errors = 0, []
     for p, pt, expect, mode in plans:

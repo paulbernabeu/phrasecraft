@@ -170,8 +170,9 @@ function match(r) {
   const f = S.filter;
   if (!matchSearch(r)) return false;
   return f === 'all' || (f === 'todo' && toAnalyse(r)) || (f === 'ok' && r.analysis === 'ok') ||
-    (f === 'error' && r.analysis === 'error') || (f === 'towrite' && r.analysis === 'ok' && r.writable && !r.written) ||
-    (f === 'start' && r.analysis === 'ok' && r.writable && ((r.mode === 'structure' && !r.perso && !r.written) || r.auto_start));
+    (f === 'error' && r.analysis === 'error') || (f === 'towrite' && r.analysis === 'ok' && r.writable && !r.written && !r.nogrid) ||
+    (f === 'start' && r.analysis === 'ok' && r.writable && !r.nogrid && ((r.mode === 'structure' && !r.perso && !r.written) || r.auto_start)) ||
+    (f === 'nogrid' && noGrid(r));
 }
 function anaCell(r) {
   const p = S.prog;
@@ -200,9 +201,29 @@ async function afterActionInner(paths) {
   for (const r of now) if (!S.rows.has(r.path)) S.rows.set(r.path, r); else S.rows.get(r.path).where = r.where;  // newly to check
   render();
 }
+/* not analysed in Serato yet (no grid): PhraseCraft can analyse it, but places cues only on Serato's grid */
+const noGrid = r => !r.missing && r.writable && r.nogrid;
+const gridTodoN = () => [...S.rows.values()].filter(noGrid).length;
+function gridTodo() {
+  const box = $('#gridTodo'), n = [...S.rows.values()].filter(noGrid).length;
+  clearTimeout(S.gridT);
+  if (n) {
+    box.className = '';
+    box.innerHTML = `<span class="txt"><b>${L(n > 1 ? '{n} morceaux ne sont pas encore analysés dans Serato.' : '{n} morceau n’est pas encore analysé dans Serato.', {n})}</b>
+      ${L('PhraseCraft place les cues sur la grille de Serato. Dans Serato, sélectionne la caisse, clique sur « Analyze Files », puis ferme Serato. PhraseCraft les reprend tout seul. Tu peux lancer l’analyse PhraseCraft en attendant.')}</span>
+      <button id="bNoGrid" class="small">${L('Voir ces morceaux')}</button>`;
+    $('#bNoGrid').onclick = () => { S.filter = 'nogrid'; render(); };
+  } else if (S.noGridSeen) {
+    box.className = 'done'; box.innerHTML = `<span class="txt">${L('Grilles Serato trouvées : tous les morceaux peuvent recevoir leurs cues.')}</span>`;
+    S.gridT = setTimeout(() => box.className = 'hidden', 15000);
+    if (S.filter === 'nogrid') S.filter = 'all';
+  } else box.className = 'hidden';
+  S.noGridSeen = n;
+}
 function cueCell(r) {
   if (r.missing) return '';
   if (!r.writable) return '';
+  if (r.nogrid) return `<span class="warn">${L('à analyser dans Serato')}</span>`;
   if (r.analysis === 'error') return `<span class="muted">${L('rien à écrire')}</span>`;
   if (r.analysis !== 'ok' && !r.written) return `<span class="muted">${L('après l’analyse')}</span>`;
   const m = S.starts[r.path] ? `<span style="color:#ff7a33">${L(S.starts[r.path].move ? 'START déplacé → mes. {k}' : 'START mes. {k}', {k: S.starts[r.path].k + 1})}</span>` :
@@ -227,6 +248,7 @@ function render() {
     : L('{n} morceaux · {t} à analyser · {c} cochés', {n, t: todo, c: S.checked.size}))
     + (unsup ? ' · ' + L('{n} pas pris en charge', {n: unsup}) : '') : '';
   $('#ckAll').checked = vis.length > 0 && vis.every(r => S.checked.has(r.path));
+  if (gridTodoN() !== S.noGridSeen) gridTodo();
   updateButtons();
 }
 $('#chips').onclick = e => { const f = e.target.dataset.f; if (f) { S.filter = f; render(); } };
@@ -243,7 +265,7 @@ $('#rows').onclick = e => {
 const target = () => { const c = [...S.checked].filter(p => S.rows.has(p)); return c.length ? c : [...S.rows.keys()]; };
 function updateButtons() {
   const t = target().map(p => S.rows.get(p));
-  const na = t.filter(toAnalyse).length, nw = t.filter(r => r.analysis === 'ok' && r.writable).length;
+  const na = t.filter(toAnalyse).length, nw = t.filter(r => r.analysis === 'ok' && r.writable && !r.nogrid).length;
   const nre = S.checked.size ? t.filter(r => r.analysis === 'ok').length : 0;     // checked and already analysed
   $('#bAnalyse').textContent = na ? `${L('Analyser')} (${na})` : nre ? `${L('Réanalyser')} (${nre})` : L('Analyser'); $('#bAnalyse').disabled = !na && !nre;
   $('#bWrite').textContent = nw ? `${L('Écrire dans Serato')} (${nw})` : L('Écrire dans Serato'); $('#bWrite').disabled = !nw || S.prog.write?.running;
@@ -334,7 +356,9 @@ const cueModeBox = (name, cur) => `<div class="cueMode">${[[false, 'Garder mes c
       [true, 'Tout remplacer', 'Tous les cues sont remplacés, même ceux que tu as placés. Le START et le décompte sont gardés.']].map(([v, t, m]) =>
       `<label class="opt"><input type="radio" name="${name}" value="${v ? 1 : 0}" ${!!cur === v ? 'checked' : ''}><span>${L(t)}<span class="muted">${L(m)}</span></span></label>`).join('')}</div>`;
 async function writeFlow(paths) {
-  const rs = paths.map(p => S.rows.get(p)).filter(r => r && r.analysis === 'ok' && r.writable);
+  const rs = paths.map(p => S.rows.get(p)).filter(r => r && r.analysis === 'ok' && r.writable && !r.nogrid);
+  if (!rs.length && paths.some(p => S.rows.get(p)?.nogrid))
+    return info(`<h3>${L('Pas encore analysés dans Serato')}</h3><p>${L('PhraseCraft place les cues sur la grille de Serato. Dans Serato, sélectionne la caisse, clique sur « Analyze Files », puis ferme Serato.')}</p>`);
   if (!rs.length) return info(`<h3>${L('Rien à écrire')}</h3><p>${L('Les morceaux choisis ne sont pas encore analysés, ou leur format n’est pas pris en charge.')}</p>`);
   if ($('#serato').classList.contains('open'))         // say it now, not after the whole confirmation
     return info(`<h3>${L('Serato est ouvert')}</h3><p>${L('Quitte Serato, puis relance l’écriture. Sinon, Serato effacerait les nouveaux cues en se fermant.')}</p>`);
@@ -747,6 +771,7 @@ function gridRow(p, v) {
     check: `<span class="warn">${L('à vérifier')}</span>${COLON}${L('le 1 est peut-être décalé de 2 temps, vérifie à l’oreille')}`,
     flex: `<span class="bad">${L('à refaire')}</span>${COLON}${L('la grille Lucid ne suit pas la musique par endroits. Relance Lucid dans Serato.')}`,
     redo: `<span class="bad">${L('à refaire')}</span>${COLON}${L('le tempo varie, utilise une grille Lucid dans Serato.')}`,
+    none: `<span class="bad">${L('absente')}</span>${COLON}${L('analyse le morceau dans Serato, puis recommence.')}`,
     error: `<span class="muted">${esc(g.why || '')}</span>`}[g.state] || '';
   el.innerHTML = `<span class="muted">${L('Grille :')}</span> ${txt}` + (['shift', 'retempo'].includes(g.state) ? ` <button id="bGrid">${L('Recaler la grille')}</button>` : '');
   const b = $('#bGrid'); if (!b) return;

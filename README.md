@@ -95,8 +95,9 @@ Being clear about the limits, so nobody is surprised:
 
 - **Serato only.** Not rekordbox, Traktor, Engine DJ or djay.
 - **Files on your Mac only.** Streaming tracks (Beatport, Tidal, SoundCloud…) are not files PhraseCraft can write to.
-- **Tracks Serato has already analysed.** PhraseCraft changes Serato's existing tags without changing the file size
-  or the audio; a track Serato never opened has no tags to change yet.
+- **Tracks Serato has analysed.** Cues are placed on Serato's beatgrid. Tracks not analysed in Serato yet are flagged
+  at the top of the list: select their crate in Serato and click **Analyze Files**. Tracks without any cue are fine:
+  PhraseCraft creates Serato's cue tag itself, without changing the file size or the audio.
 - **Serato must be closed to write.** Analysing works while Serato is open.
 - **The analysis is good, not perfect.** Check the tracks you play: it takes a few seconds per track with the
   keyboard shortcuts, and anything can be undone.

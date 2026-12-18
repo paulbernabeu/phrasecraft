@@ -1,5 +1,16 @@
 """Raw read-only reader of Serato tags (Markers2, Markers_, Tempo Map, BeatGrid) for MP3 / FLAC / WAV / AIFF."""
-import base64, struct, os
+import base64, io, struct, os
+
+# path -> bytes: read these instead of the file (a planned change seen as if it were written, nothing on disk)
+VIRTUAL = {}
+
+
+def _open(path):
+    return io.BytesIO(VIRTUAL[path]) if path in VIRTUAL else open(path, 'rb')
+
+
+def read_bytes(path):
+    with _open(path) as f: return f.read()
 
 def _syncsafe(b):
     return (b[0] << 21) | (b[1] << 14) | (b[2] << 7) | b[3]
@@ -35,7 +46,7 @@ def _id3_geobs(buf):
 
 def _geobs_file(path):
     ext = os.path.splitext(path)[1].lower()
-    with open(path, 'rb') as f:
+    with _open(path) as f:
         if ext == '.mp3':
             head = f.read(10)
             if head[:3] != b'ID3':
@@ -64,7 +75,7 @@ def _geobs_file(path):
 
 def _flac_vorbis(path):
     out = {}
-    with open(path, 'rb') as f:
+    with _open(path) as f:
         if f.read(4) != b'fLaC':
             return out
         last = False

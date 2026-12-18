@@ -12,7 +12,7 @@
 """
 import shutil, glob, json, os
 
-VERSION = '0.5.1'
+VERSION = '0.5.2'
 MIN_FREE_GB = 2.0          # free disk space needed to analyse (temporary audio + stems)
 
 HOME = os.path.expanduser('~')

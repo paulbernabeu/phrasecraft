@@ -234,6 +234,82 @@ def test_write_exits_all_formats_then_undo():
         EN.save_settings(dict(exit_min_bars=16))
 
 
+def drop_cue_zone(p):
+    """the copy as a track Serato analysed but never gave a cue zone (Serato 5, FLAC with no cue yet): its Serato
+    Markers2 (and Markers_ in ID3) removed, their bytes given back to the tag's padding (same file size)."""
+    data = open(p, 'rb').read(); ext = os.path.splitext(p)[1].lower()
+    if ext == '.flac':
+        blocks, end = EN._flac_meta(data); vi = [i for i, b in enumerate(blocks) if b[0] == 4][0]
+        blk = blocks[vi][1]; vl = struct.unpack('<I', blk[:4])[0]; n = struct.unpack('<I', blk[4 + vl:8 + vl])[0]
+        q = 8 + vl; items = []
+        for _ in range(n):
+            l = struct.unpack('<I', blk[q:q + 4])[0]; items.append(blk[q + 4:q + 4 + l]); q += 4 + l
+        keep = [it for it in items if it.split(b'=', 1)[0].upper() != b'SERATO_MARKERS_V2']
+        nb = blk[:4 + vl] + struct.pack('<I', len(keep)) + b''.join(struct.pack('<I', len(it)) + it for it in keep) + blk[q:]
+        freed = len(blk) - len(nb); blocks[vi][1] = nb
+        pad = [b for b in blocks if b[0] == 1][-1]; pad[1] = b'\0' * (len(pad[1]) + freed)
+        meta = b''.join(bytes([(t & 0x7f) | (0x80 if i == len(blocks) - 1 else 0)]) + len(b).to_bytes(3, 'big') + b
+                        for i, (t, b) in enumerate(blocks))
+        out = data[:4] + meta + data[end:]
+    else:
+        if ext == '.mp3': o = 0
+        else:
+            big = ext != '.wav'; pos = 12; ch = {}
+            while pos + 8 <= len(data):
+                cid = data[pos:pos + 4]; cs = struct.unpack('>I' if big else '<I', data[pos + 4:pos + 8])[0]
+                if cid in (b'id3 ', b'ID3 '): ch.setdefault(cid, pos + 8)
+                pos += 8 + cs + (cs & 1)
+            o = ch.get(b'id3 ', ch.get(b'ID3 ')) if ext == '.wav' else ch.get(b'ID3 ', ch.get(b'id3 '))
+        v = data[o + 3]; size = tags._syncsafe(data[o + 6:o + 10]); body = data[o + 10:o + 10 + size]
+        dec = (lambda b: int.from_bytes(b, 'big')) if v == 3 else tags._syncsafe
+        i, frames = 0, []
+        while i + 10 <= len(body) and body[i] != 0:
+            fs = dec(body[i + 4:i + 8]); frames.append(body[i:i + 10 + fs]); i += 10 + fs
+        keep = [fr for fr in frames if not (fr[:4] == b'GEOB' and (b'Serato Markers2\0' in fr[:80] or b'Serato Markers_\0' in fr[:80]))]
+        nb = b''.join(keep); nb += b'\0' * (size - len(nb))
+        out = data[:o + 10] + nb + data[o + 10 + size:]
+    assert len(out) == len(data)
+    open(p, 'wb').write(out); EN._cache.clear()
+    assert 'Serato Markers2' not in tags.get_raw(p) and EN.m2_missing(p)
+
+
+def test_track_without_cue_zone_gets_proposals_start_and_undo():
+    """a track Serato never gave a cue zone (new FLAC, no cue yet): the preview proposes cues as usual, a START chosen
+    in the app is written with its countdown, the zone made is Serato's own, size and audio kept, undo puts it back."""
+    for kind in ('flac', 'mp3', 'wav', 'aiff'):
+        p = copy(kind); drop_cue_zone(p); bare = sha(p); size = os.path.getsize(p)
+        pv = EN.preview(p)
+        assert not pv.get('plan_error') and pv['proposed'], (kind, pv.get('plan_error'))
+        assert pv.get('start_proposal') and pv['start_proposal']['cands'], (kind, 'pas de START proposé')
+        assert sha(p) == bare and not tags.VIRTUAL, (kind, "l'aperçu a écrit")
+        k = 8                                                   # START on bar 9: room for 8 / 4 BARS before
+        res = EN.write([p], starts={p: dict(k=k)})
+        assert res['written'] == 1 and not res['errors'], (kind, res)
+        assert os.path.getsize(p) == size, kind
+        names = [c['name'] for c in cues(p)]
+        assert 'START' in names and any(n.endswith('BARS') for n in names), (kind, names)
+        h = EN.track_history(p)
+        assert h and any('→' in c for c in h[0]['changes']), (kind, h[:1])
+        if kind != 'flac': assert 'Serato Markers_' in tags.get_raw(p), kind
+        u = EN.undo(res['backup']); assert u['files'] == 1 and not u['skipped'], (kind, u)
+        assert sha(p) == bare, (kind, 'annulation incomplète')
+
+
+def test_track_never_analysed_in_serato_says_so():
+    """no Serato grid at all (never analysed in Serato): the preview and the write say to analyse it in Serato (not
+    'grid off', not a crash), no START proposed, nothing written, not put in the 'grid to check' crate."""
+    p = copy('flac'); drop_cue_zone(p)
+    d = open(p, 'rb').read().replace(b'SERATO_TEMPO_MAP=', b'XERATO_TEMPO_MAP=').replace(b'SERATO_BEATGRID=', b'XERATO_BEATGRID=')
+    open(p, 'wb').write(d); EN._cache.clear(); before = sha(p)
+    assert EN.status(p)['nogrid'] and not EN.status(copy('mp3'))['nogrid'], 'liste : non analysé dans Serato'
+    msg = EN.human_error(ValueError('pas de grille Serato'))
+    pv = EN.preview(p)
+    assert pv['grid']['state'] == 'none' and pv.get('plan_error') == msg and not pv.get('start_proposal'), pv.get('plan_error')
+    r = EN.write([p], starts={p: dict(k=8)})
+    assert r['written'] == 0 and [e['error'] for e in r['errors']] == [msg], r
+    assert sha(p) == before and 'grid' not in EN.track_checks(p)
+
+
 def test_rewrite_is_idempotent():
     p = copy('flac'); stale(p)
     assert EN.write([p])['written'] == 1; first = sha(p)

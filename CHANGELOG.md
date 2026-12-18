@@ -2,6 +2,17 @@
 
 All notable changes to PhraseCraft. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 0.5.2 — December 2026
+
+- **Tracks without any cue.** Serato 5 does not create its cue tag for a FLAC that never had a cue, even after
+  loading it on a deck, so PhraseCraft could not suggest anything ("load it once in Serato"). PhraseCraft now creates
+  that tag itself, identical to Serato's, in the room Serato keeps in the file: same file size, audio untouched,
+  undoable. Suggested cues, START and countdown work as for any other track.
+- **Tracks not analysed in Serato yet** (no beatgrid): a banner at the top of the list says how many and how to fix it
+  (**Analyze Files** in Serato), the list shows *to analyse in Serato*, the preview shows *Grid: missing*, and these
+  tracks are left out of writing. The banner turns green when the grids arrive. Before, the preview showed a
+  technical error and the write said the grid did not follow the music.
+
 ## 0.5.1 — December 2026
 
 - **Existing cues: keep or replace.** New choice in the write window and in ⚙︎ Settings. *Keep my cues* (default)

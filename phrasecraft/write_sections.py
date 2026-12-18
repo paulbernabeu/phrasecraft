@@ -139,7 +139,7 @@ def make_patch(fp, raw, m2, text, payload, head, ents, tail, free, newcues, ch):
     if len(new2) > len(m2): raise ValueError(f'pas assez de place dans le tag (+{len(new2)-len(m2)} o)')
     new2 += b'\0' * (len(m2) - len(new2))
     assert tags._b64(new2[2:].split(b'\0')[0].decode()) == newpayload
-    data = open(fp, 'rb').read(); pt = []
+    data = tags.read_bytes(fp); pt = []
     if ext == '.flac':
         vc = tags._flac_vorbis(fp)['SERATO_MARKERS_V2']
         outer = tags._b64(vc); hdr = outer[:len(outer) - len(m2)]

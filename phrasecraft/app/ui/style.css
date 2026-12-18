@@ -177,6 +177,11 @@ tr.resolved td{opacity:.55}
 @keyframes wbusy{from{left:0}to{left:70%}}
 
 /* changes made in Serato being checked: PhraseCraft crates and their tracks greyed until the check ends */
+#gridTodo{margin:8px 14px 0;padding:8px 12px;border-left:2px solid var(--warn);background:#f2b84b0d;border-radius:0 6px 6px 0;font-size:12px;line-height:1.5;display:flex;align-items:center;gap:12px}
+#gridTodo.hidden{display:none}
+#gridTodo.done{border-left-color:var(--ok);background:none;color:var(--ok)}
+#gridTodo .txt{flex:1}
+.cu .warn, td .warn{color:var(--warn)}
 #dzCheck{margin:6px 6px 8px;padding:8px;border-radius:6px;background:var(--panel2);font-size:12px}
 #dzCheck .bar{height:8px;margin-top:6px}
 #dzCheck.done{color:#3c3}

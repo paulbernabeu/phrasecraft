@@ -23,6 +23,9 @@ PhraseCraft works on your Serato library: add new tracks **in Serato** (to a cra
 - **Crates** (left column, same order as Serato, smart crates marked ◎): tick, then **Load ticked crates**.
   The field at the top filters the column.
 - **Not analysed**: tracks never analysed, from the crates chosen in ⚙︎ Settings (all crates if none is chosen).
+- **Not analysed in Serato yet** (no Serato beatgrid): a banner at the top of the list counts them and **Show these
+  tracks** lists them. In Serato, select the crate, click **Analyze Files**, then close Serato: PhraseCraft picks them
+  up on its own. You can run the PhraseCraft analysis meanwhile.
 
 List filters: All · To analyse · Analysed · To write · START to confirm · Errors.
 Search: *Search for a track* (⌘F), by title or crate, all words; Enter opens the preview, Esc clears.
@@ -55,7 +58,8 @@ Click the waveform or a cue to listen. Sections follow the Serato grid and the c
   summary mentions it before you confirm.
 - **Confirm this START** (or key **V**) for a START placed automatically (`START ?`): it becomes `START`.
 - **Grid**: ✓ good · ⚠ shifted (**Realign the grid**) · ⚠ wrong BPM (realigned with the measured BPM) ·
-  ? the downbeat may be 2 beats off (check by ear) · ✗ redo it or rerun the analysis in Serato.
+  ? the downbeat may be 2 beats off (check by ear) · ✗ redo it or rerun the analysis in Serato ·
+  missing: analyse the track in Serato.
 - **Everything is quantised**: each cue lands exactly on a beat of the Serato grid (like Quantize).
 - **Choose what is written**: **×** on a suggested cue refuses it (crossed out, never written, and remembered for
   later writes, even batch ones). **+** brings it back. On the right: what really changes ("2 new, 1 replaced" or
