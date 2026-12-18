@@ -39,6 +39,10 @@
   <section class="list">
     <div class="listHead">
       <div class="chips" id="chips"></div>
+      <select id="kindSel" title="Ne montrer qu’un type d’écriture (se combine avec les filtres)">
+        <option value="">Écriture : tout</option><option value="sorties">Écriture : sorties</option>
+        <option value="structure">Écriture : structure</option><option value="bars">Écriture : BARS sans START</option>
+      </select>
       <input id="trackSearch" type="search" placeholder="Rechercher un morceau (⌘F)" autocomplete="off" spellcheck="false">
       <span id="count"></span>
       <button id="bClear" class="ghost small">Vider la liste</button>
@@ -48,7 +52,7 @@
       <table>
         <thead><tr>
           <th class="ck"><input type="checkbox" id="ckAll"></th>
-          <th>Titre</th><th>Caisse</th><th class="an">Analyse</th><th>Cues</th><th class="cu">Ce qui sera écrit</th>
+          <th>Titre</th><th>Caisse</th><th class="an">Analyse</th><th>Cues</th><th class="cu sortable" id="thKind" title="Trier par type d’écriture">Ce qui sera écrit<span class="arrow"></span></th>
         </tr></thead>
         <tbody id="rows"></tbody>
       </table>

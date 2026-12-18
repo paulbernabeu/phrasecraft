@@ -1,8 +1,19 @@
 """Raw read-only reader of Serato tags (Markers2, Markers_, Tempo Map, BeatGrid) for MP3 / FLAC / WAV / AIFF."""
-import base64, io, struct, os
+import base64, io, struct, os, threading
+
+
+class _PerThread(threading.local):
+    """a dict of its own for each thread: what one thread plans is never seen by another (preview vs write job)."""
+    def __init__(self): self.d = {}
+    def __contains__(self, k): return k in self.d
+    def __getitem__(self, k): return self.d[k]
+    def __setitem__(self, k, v): self.d[k] = v
+    def __len__(self): return len(self.d)
+    def pop(self, k, *default): return self.d.pop(k, *default)
+
 
 # path -> bytes: read these instead of the file (a planned change seen as if it were written, nothing on disk)
-VIRTUAL = {}
+VIRTUAL = _PerThread()
 
 
 def _open(path):
@@ -179,7 +190,7 @@ def parse_beatgrid(data):
         p += 8
     return marks
 
-def grid_beat_times(path, raw=None, until=None):
+def grid_beat_times(path, raw=None):
     """Return (kind, function t->beat index float) using Tempo Map if present, else BeatGrid."""
     raw = raw or get_raw(path)
     tm = parse_tempo_map(raw.get('Serato Tempo Map'))

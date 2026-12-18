@@ -2,6 +2,29 @@
 
 All notable changes to PhraseCraft. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 0.6.0 — December 2026
+
+- **A more accurate START detector.** It now also looks at how the sound changes at each bar (over 4, 8 and 16
+  bars), whether what starts there comes back later in the track (the body of a song repeats, an intro does not),
+  where the vocals come in and the first bar at full energy. Measured on 1,822 hand-placed STARTs (cross-validated):
+  exact START 61 → 64 %, STARTs that are not on bar 9 found 39 → 49 %, and the automatic *START ?* (only when the
+  detector is very sure) is right 94 % of the time instead of 89 %.
+- **Your own learning is kept.** A detector you trained with an earlier version is retrained on your STARTs at the
+  first quiet moment after the update (about a minute, once). Until then the shipped detector makes the suggestions.
+- **Safer local engine.** The engine only answers PhraseCraft's own window: web pages open in a browser cannot read
+  your crates, tracks or audio files, and the page runs under a strict content security policy.
+- **Safer writes.** Opening a preview while a write runs can no longer change what is written; PhraseCraft's state
+  files are saved atomically (quitting at the wrong moment never leaves a cut file); cues, START confirmation,
+  clearing and grid realignment all go through one write path, and one failing file no longer stops the batch.
+- **Filter and sort by what will be written.** A *Writing* menu next to the filters (exits, structure, BARS without
+  START) combines with them, e.g. *Analysed* + *Writing: structure*. Clicking the *What will be written* header sorts
+  the list by kind.
+- **Tracks no longer vanish from a filtered list.** A track you change in the app (START chosen, cues written,
+  START confirmed) stays in place, dimmed, until you change the filter or click the active filter again.
+- On a narrow window the list toolbar wraps onto two lines instead of squeezing the menu, search and counter.
+- **Smoother list.** Only the rows that change are redrawn: with a crate of 2,671 tracks the list now refreshes in
+  about 6 ms instead of 110 ms, so scrolling, searching and ticking stay fluid during an analysis.
+
 ## 0.5.2 — December 2026
 
 - **Tracks without any cue.** Serato 5 does not create its cue tag for a FLAC that never had a cue, even after

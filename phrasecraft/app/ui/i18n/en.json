@@ -525,5 +525,15 @@
 "Tu pourras annuler l’écriture.": "You can undo the write afterwards.",
 "Ce que fait l’écriture avec les cues qui sont déjà sur les pads. Tu peux aussi le choisir à chaque écriture.": "What a write does with the cues already on the pads. You can also choose it each time you write.",
 "Tous les pads sont pris par tes cues. En mode « Garder mes cues », il n’y a rien à écrire.": "All pads are taken by your cues. With “Keep my cues”, there is nothing to write.",
-"Choisis « Tout remplacer » pour voir ce que PhraseCraft écrirait.": "Choose “Replace everything” to see what PhraseCraft would write."
+"Choisis « Tout remplacer » pour voir ce que PhraseCraft écrirait.": "Choose “Replace everything” to see what PhraseCraft would write.",
+"La grille a été recalée mais ne tombe pas encore juste. Vérifie-la dans Serato.": "The grid was moved but is not quite right yet. Check it in Serato.",
+"Le fichier n’a plus la même taille après l’écriture. Remets-le comme avant avec « Annuler une écriture… ».": "The file size changed after writing. Put it back with “Undo a write…”.",
+"Ne montrer qu’un type d’écriture (se combine avec les filtres)": "Show only one kind of writing (works with the filters)",
+"Écriture : tout": "Writing: all",
+"Écriture : sorties": "Writing: exits",
+"Écriture : structure": "Writing: structure",
+"Écriture : BARS sans START": "Writing: BARS without START",
+"Trier par type d’écriture": "Sort by kind of writing",
+"BARS sans START": "BARS without START",
+"Ne correspond plus au filtre. Reste affiché jusqu’au prochain changement de filtre (ou reclique sur le filtre).": "No longer matches the filter. Stays listed until the filter changes (or click the filter again)."
 }

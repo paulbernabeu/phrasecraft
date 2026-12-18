@@ -9,10 +9,9 @@
     A section within 1 beat of a kept cue is skipped;
   - > 8 sections: the first ones; color magenta cc00cc;
   - sections = allin1 (fusion.fuse: phrase snap 8/4 bars on the Serato grid) + verse->break relabel by stem energy.
-Dry run by default; --write = Serato closed + backup patches.json (same format as write_outs.py).
-Usage: .venv/bin/python write_structure.py LIST.json [--all] [--write]   (--all: delete ALL cues first)
+Plans only: the app writes them (app/engine.py, backup + verification).
 """
-import json, os, re, subprocess, sys, time
+import json, os, re, sys
 import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'base'))
 import tags
@@ -22,11 +21,9 @@ from write_sections import split_entries, cname, cms, cue, make_patch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import paths
 COLOR = 'cc00cc'
 SHORT = {'intro': 'INTRO', 'verse': 'COUP', 'chorus': 'REF', 'bridge': 'PONT', 'break': 'BRK', 'inst': 'INS',
          'solo': 'SOLO', 'outro': 'FIN'}
-ALL = False
 REPLACE_ALL = False     # app setting 'replace_cues': every cue but START / countdown is replaceable
 MIN_LEN = 4   # bars: shorter sections are absorbed by the previous one
 
@@ -99,13 +96,10 @@ def plan(fp):
     ents, tail = split_entries(payload)
     cues = {e[1][1]: e for e in ents if e[0] == b'CUE'}
     names = [cname(e[1]).strip().upper() for e in cues.values()]
-    if ALL:     # user 2026-12-05: wipe EVERY cue (START/BARS/personal included) and write the structure
-        free = sorted(set(range(8)) | set(cues))
-    else:
-        if 'START' in names or any(re.fullmatch(r'\d+ ?BARS?', n) for n in names):
-            raise ValueError('a BARS/START : utiliser write_outs.py')
-        free = [i for i in range(8) if i not in cues or replaceable(cues[i][1])]
-        if not free: raise ValueError('pads pleins : les 8 pads sont pris par des cues gardés')
+    if 'START' in names or any(re.fullmatch(r'\d+ ?BARS?', n) for n in names):
+        raise ValueError('a BARS/START : utiliser write_outs.py')
+    free = [i for i in range(8) if i not in cues or replaceable(cues[i][1])]
+    if not free: raise ValueError('pads pleins : les 8 pads sont pris par des cues gardés')
     kept_ms = [cms(e[1]) for i, e in cues.items() if i not in free]
     chosen = []
     user_intro = any(cname(e[1]).strip().upper() == 'INTRO' for i, e in cues.items() if i not in free)
@@ -133,32 +127,3 @@ def build(fp, raw, m2, text, payload, head, ents, tail, free, cues, chosen):
     keptn = [cname(e[1]) for i, e in sorted(cues.items()) if i not in free]
     if keptn: ch.append('gardés: ' + ', '.join(keptn))
     return make_patch(fp, raw, m2, text, payload, head, ents, tail, free, newcues, ch)
-
-
-if __name__ == '__main__':
-    L = json.load(open(sys.argv[1])); paths = [x['path'] if isinstance(x, dict) else x for x in L]
-    WRITE = '--write' in sys.argv
-    ALL = '--all' in sys.argv
-    bk = os.path.join(paths.BACKUPS, 'structure-' + time.strftime('%Y%m%d-%H%M'))
-    plans = []; errors = []
-    for fp in paths:
-        try:
-            pt, ch, expect = plan(fp); plans.append((fp, pt, expect))
-            print(os.path.basename(fp)[:70]); [print('   ', c) for c in ch if 'remplacé' not in c and 'Markers_' not in c]
-        except Exception as ex:
-            errors.append((fp, str(ex))); print('ERREUR', os.path.basename(fp)[:60], '-', ex)
-    print(f'\n{len(plans)} fichiers prêts, {len(errors)} erreurs')
-    if WRITE:
-        assert subprocess.run(['pgrep', '-x', 'Serato DJ Pro'], capture_output=True).returncode != 0, 'Serato ouvert : ferme-le'
-        os.makedirs(bk, exist_ok=True); assert not os.path.exists(os.path.join(bk, 'patches.json'))
-        json.dump([dict(path=fp, offset=k, orig_hex=o.hex(), new_hex=n.hex()) for fp, pt, _ in plans for k, o, n in pt],
-                  open(os.path.join(bk, 'patches.json'), 'w'), ensure_ascii=False, indent=0)
-        for fp, pt, expect in plans:
-            size = os.path.getsize(fp)
-            with open(fp, 'r+b') as f:
-                for k, o, n in pt:
-                    f.seek(k); assert f.read(len(o)) == o; f.seek(k); f.write(n)
-            assert os.path.getsize(fp) == size
-            after = tags.parse_markers2(tags.get_raw(fp)['Serato Markers2'])
-            assert sorted(c['name'] for c in after) == expect, fp
-        print('ÉCRIT et vérifié. Sauvegarde (restauration octet par octet) :', bk)

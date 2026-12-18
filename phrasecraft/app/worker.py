@@ -1,7 +1,7 @@
 """Analysis worker (run by the app under caffeinate). Same pipeline as analyse.py, one JSON event per line on stdout:
   {"ev":"start","path"} {"ev":"progress","path","pct","stage"} {"ev":"done","path","ok","seconds","error"} {"ev":"end"}
 Usage: .venv/bin/python app/worker.py LIST.json"""
-import json, os, re, shutil, subprocess, sys, time, warnings
+import json, os, shutil, subprocess, sys, time, warnings
 warnings.filterwarnings('ignore')
 os.environ.setdefault('ALLIN1_MODEL', 'harmonix-fold0')
 os.environ.setdefault('PYTORCH_ENABLE_MPS_FALLBACK', '1')
@@ -110,7 +110,7 @@ def main(paths):
         finally:
             if p in pre: pre[p][0].join(); pre.pop(p, None)
             shutil.rmtree(work, ignore_errors=True)
-        json.dump(rec, open(A.result_path(p), 'w'), ensure_ascii=False)
+        A.paths.save_json(A.result_path(p), rec)
         emit(ev='done', path=p, ok='error' not in rec, seconds=round(time.time() - t0, 1), error=rec.get('error'))
     if 'p' in sp: sp['p'].stdin.close(); sp['p'].wait(timeout=10)
     emit(ev='end')

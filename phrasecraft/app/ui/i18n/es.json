@@ -525,5 +525,15 @@
 "Tu pourras annuler l’écriture.": "Podrás deshacer la escritura.",
 "Ce que fait l’écriture avec les cues qui sont déjà sur les pads. Tu peux aussi le choisir à chaque écriture.": "Lo que hace la escritura con los cues que ya están en los pads. También puedes elegirlo en cada escritura.",
 "Tous les pads sont pris par tes cues. En mode « Garder mes cues », il n’y a rien à écrire.": "Todos los pads están ocupados por tus cues. Con «Conservar mis cues», no hay nada que escribir.",
-"Choisis « Tout remplacer » pour voir ce que PhraseCraft écrirait.": "Elige «Reemplazar todo» para ver lo que escribiría PhraseCraft."
+"Choisis « Tout remplacer » pour voir ce que PhraseCraft écrirait.": "Elige «Reemplazar todo» para ver lo que escribiría PhraseCraft.",
+"La grille a été recalée mais ne tombe pas encore juste. Vérifie-la dans Serato.": "La beatgrid se ha recolocado pero aún no cuadra. Revísala en Serato.",
+"Le fichier n’a plus la même taille après l’écriture. Remets-le comme avant avec « Annuler une écriture… ».": "El archivo ya no tiene el mismo tamaño tras la escritura. Devuélvelo a como estaba con «Deshacer una escritura…».",
+"Ne montrer qu’un type d’écriture (se combine avec les filtres)": "Mostrar solo un tipo de escritura (se combina con los filtros)",
+"Écriture : tout": "Escritura: todo",
+"Écriture : sorties": "Escritura: salidas",
+"Écriture : structure": "Escritura: estructura",
+"Écriture : BARS sans START": "Escritura: BARS sin START",
+"Trier par type d’écriture": "Ordenar por tipo de escritura",
+"BARS sans START": "BARS sin START",
+"Ne correspond plus au filtre. Reste affiché jusqu’au prochain changement de filtre (ou reclique sur le filtre).": "Ya no coincide con el filtro. Sigue en la lista hasta que cambies el filtro (o vuelvas a pulsarlo)."
 }

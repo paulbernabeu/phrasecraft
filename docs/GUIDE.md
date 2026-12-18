@@ -27,7 +27,11 @@ PhraseCraft works on your Serato library: add new tracks **in Serato** (to a cra
   tracks** lists them. In Serato, select the crate, click **Analyze Files**, then close Serato: PhraseCraft picks them
   up on its own. You can run the PhraseCraft analysis meanwhile.
 
-List filters: All · To analyse · Analysed · To write · START to confirm · Errors.
+List filters: All · To analyse · Analysed · To write · START to confirm · Errors. Next to them, the
+**Writing** menu (all · exits · structure · BARS without START) shows one kind of writing and works with the filters
+(e.g. *Analysed* + *Writing: structure*). Click the **What will be written** header to sort by kind (▲, ▼, off).
+A track you change in the app (START chosen, cues written…) stays in a filtered list, dimmed, until you change the
+filter or click the active filter again.
 Search: *Search for a track* (⌘F), by title or crate, all words; Enter opens the preview, Esc clears.
 Nothing ticked = the buttons act on the whole list.
 

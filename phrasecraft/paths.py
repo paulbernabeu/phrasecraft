@@ -10,9 +10,9 @@
   Serato    ~/Music/_Serato_  (+ _Serato_ folders of external drives under /Volumes), or the one chosen in settings
   Code      wherever this file is (repo in development, PhraseCraft.app/Contents/Resources/engine once installed)
 """
-import shutil, glob, json, os
+import glob, json, os
 
-VERSION = '0.5.2'
+VERSION = '0.6.0'
 MIN_FREE_GB = 2.0          # free disk space needed to analyse (temporary audio + stems)
 
 HOME = os.path.expanduser('~')
@@ -45,6 +45,13 @@ file-attente.json  analyses en attente (reprise après redémarrage).
 
 Ne pas renommer ce dossier. Pour le déplacer : variable d'environnement PHRASECRAFT_DATA.
 """
+
+
+def save_json(path, obj, **kw):
+    """write a JSON file atomically: a crash or a quit mid-write never leaves a cut file (the old one stays whole)."""
+    tmp = f'{path}.{os.getpid()}.part'
+    with open(tmp, 'w') as f: json.dump(obj, f, ensure_ascii=False, **kw)
+    os.replace(tmp, path)
 
 
 def ensure():

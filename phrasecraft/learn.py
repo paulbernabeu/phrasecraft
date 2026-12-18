@@ -60,7 +60,7 @@ def scan(build=True):
         st = [c for c in cues if c['name'].strip().upper() == 'START']
         if not st: continue
         scan.validated += 1
-        t = tid(p); key = (os.path.getmtime(f), st[0]['ms'])
+        t = tid(p); key = (os.path.getmtime(f), st[0]['ms'], SE.VERSION)     # features of another version: redone
         if t in cache and cache[t][0] == key: X, bars, kS = cache[t][1:]
         elif build:
             try:
@@ -70,7 +70,9 @@ def scan(build=True):
             cache[t] = (key, X, bars, kS); dirty = True
         else: continue
         if len(bars) and kS in set(bars.tolist()): ex[t] = (X, bars == kS, bars)
-    if dirty: pickle.dump(cache, open(CACHE, 'wb'))
+    if dirty:
+        with open(CACHE + '.part', 'wb') as fh: pickle.dump(cache, fh)
+        os.replace(CACHE + '.part', CACHE)
     return ex, pending
 
 
@@ -94,25 +96,27 @@ def _acc(score, g, y, bars):
         e = abs(int(bars[i][k]) - int(bars[i][y[i]][0])); ex += e == 0; w4 += e <= 4
         conf.append((s[k] / s.sum(), e == 0))
     n = len(np.unique(g)); conf.sort(reverse=True, key=lambda c: c[0]); q = conf[:max(1, n // 4)]; q2 = conf[:max(1, n // 2)]
+    cs = [c for c, _ in conf]
     return dict(exact=ex / n, within4=w4 / n, sure=sum(c for _, c in q) / len(q), half=sum(c for _, c in q2) / len(q2), n=n,
-                sure_thr=float(np.percentile([c for c, _ in conf], 75)) if conf else 0.27)
+                sure_thr=float(np.percentile(cs, 75)) if cs else 0.27,
+                conf_pct={str(k): float(np.percentile(cs, 100 - k)) for k in (25, 50, 75)} if cs else None)
 
 
 def _model():
-    from sklearn.ensemble import HistGradientBoostingClassifier
-    return HistGradientBoostingClassifier(max_iter=300, learning_rate=0.05, class_weight='balanced', random_state=0)
+    return SE.make_model()
 
 
 def train(force=False):
     from sklearn.model_selection import GroupKFold
     ex, pending = scan()
     tids = sorted(ex); n_user = len(tids)
-    Xu = np.vstack([ex[t][0] for t in tids]) if tids else np.zeros((0, 42))
+    Xu = np.vstack([ex[t][0] for t in tids]) if tids else np.zeros((0, SE.N_FEATURES))
     yu = np.concatenate([ex[t][1] for t in tids]) if tids else np.zeros(0, bool)
     bu = np.concatenate([ex[t][2] for t in tids]) if tids else np.zeros(0)
     gu = np.concatenate([np.full(len(ex[t][2]), i) for i, t in enumerate(tids)]) if tids else np.zeros(0, int)
     try:
         b = np.load(BASE); keep = ~np.isin(b['tids'][b['g']], tids)          # skip base tracks the user has too
+        if b['X'].shape[1] != SE.N_FEATURES: raise KeyError('base d’une autre version')
         Xb, yb, gb, bb = b['X'][keep].astype(float), b['y'][keep], b['g'][keep] + 10 ** 6, b['bars'][keep]
     except (OSError, KeyError):
         Xb, yb, gb, bb = np.zeros((0, Xu.shape[1])), np.zeros(0, bool), np.zeros(0, int), np.zeros(0)
@@ -133,7 +137,9 @@ def train(force=False):
     # current detector on the user's NEW examples (never seen by it)
     cur = None
     try:
-        old = pickle.load(open(MODEL, 'rb')); seen = set(old.get('tids', []))
+        old = pickle.load(open(MODEL, 'rb'))
+        if not SE.usable(old): raise ValueError('détecteur d’une version précédente : remplacé sans comparaison')
+        seen = set(old.get('tids', []))
         if not seen:                      # detectors made before learn.py: they learnt on the evaluation cache's tracks
             src = os.path.join(paths.MODELS, 'start_features.npz')
             seen = {tid(str(p)) for p in np.load(src)['paths']} if os.path.exists(src) else set(tids)
@@ -151,9 +157,12 @@ def train(force=False):
         m = _model().fit(X, y, sample_weight=w)
         if os.path.exists(MODEL): os.replace(MODEL, PREV)
         thr = cv['sure_thr'] if cv else 0.27
-        pickle.dump(dict(model=m, sure=thr, max_bars=SE.MAX_BARS, tids=tids, date=entry['date'],
-                         conf_pct={'25': thr, '50': thr * 0.82, '75': thr * 0.68}), open(MODEL, 'wb'))
-    h = history(); h.append(entry); json.dump(h, open(HIST, 'w'), indent=1)
+        pct = (cv or {}).get('conf_pct') or {'25': thr, '50': thr * 0.82, '75': thr * 0.68}
+        with open(MODEL + '.part', 'wb') as fh:
+            pickle.dump(dict(model=m, version=SE.VERSION, sure=thr, max_bars=SE.MAX_BARS, tids=tids, date=entry['date'],
+                             conf_pct=pct), fh)
+        os.replace(MODEL + '.part', MODEL)
+    h = history(); h.append(entry); paths.save_json(HIST, h, indent=1)
     pct = lambda v: f'{v * 100:.0f} %' if v is not None else '—'
     if not adopt:
         return (f'Détecteur gardé : le nouveau ({pct(cv["exact"])}) ne fait pas mieux que l’actuel sur tes nouveaux '
@@ -164,10 +173,17 @@ def train(force=False):
              f' : {pct(cv["exact"])} de START justes' if cv else '') + '.')
 
 
+def has_prev():
+    """a previous detector that this version can use (one made by an earlier version cannot)."""
+    try:
+        with open(PREV, 'rb') as fh: return SE.usable(pickle.load(fh))
+    except (OSError, ValueError, EOFError, pickle.UnpicklingError, AttributeError, ImportError): return False
+
+
 def revert():
-    if not os.path.exists(PREV): return 'Pas de détecteur précédent.'
+    if not has_prev(): return 'Pas de détecteur précédent.'
     tmp = MODEL + '.tmp'; os.replace(MODEL, tmp); os.replace(PREV, MODEL); os.replace(tmp, PREV)
-    h = history(); h.append(dict(date=time.strftime('%Y-%m-%d %H:%M'), revert=True)); json.dump(h, open(HIST, 'w'), indent=1)
+    h = history(); h.append(dict(date=time.strftime('%Y-%m-%d %H:%M'), revert=True)); paths.save_json(HIST, h, indent=1)
     return 'Détecteur précédent rétabli.'
 
 
@@ -181,6 +197,7 @@ def seed_cache(src=os.path.join(paths.MODELS, 'start_features.npz')):
     """first run: reuse the evaluation cache (1 206 tracks) so the first retraining is fast."""
     if os.path.exists(CACHE) or not os.path.exists(src): return
     d = np.load(src); cache = {}
+    if d['X'].shape[1] != SE.N_FEATURES: return          # made by an older version: features are recomputed
     for i, p in enumerate(d['paths']):
         p = str(p); f = os.path.join(paths.RESULTS, ENGINE, tid(p) + '.json')
         if not os.path.exists(f): continue
@@ -188,7 +205,7 @@ def seed_cache(src=os.path.join(paths.MODELS, 'start_features.npz')):
         except Exception: continue
         if not st: continue
         sel = d['g'] == i; bars = d['bars'][sel].astype(int); kS = int(bars[d['y'][sel]][0])
-        cache[tid(p)] = ((os.path.getmtime(f), st[0]['ms']), d['X'][sel], bars, kS)
+        cache[tid(p)] = ((os.path.getmtime(f), st[0]['ms'], SE.VERSION), d['X'][sel], bars, kS)
     pickle.dump(cache, open(CACHE, 'wb'))
 
 

@@ -166,9 +166,30 @@ function matchSearch(r) {
   const h = fold(r.title + ' ' + (r.where || '') + ' ' + r.path.split('/').pop());
   return S.q.every(w => h.includes(w));
 }
+/* what PhraseCraft writes on this track, as the column shows it: exits after the START (one chosen in the app counts),
+   the full structure, or a countdown without START. None while there is nothing to write yet (not analysed, no grid). */
+const writeKind = r => r.missing || !r.writable || r.nogrid || r.analysis === 'error' || (r.analysis !== 'ok' && !r.written) ? null   // same rule as the column
+  : S.starts[r.path] || r.mode === 'sorties' ? 'sorties' : r.mode === 'structure' ? 'structure' : 'bars';
+const KIND_RANK = {sorties: 0, structure: 1, bars: 2};
+function sortRows(vis) {           // stable: tracks of the same kind keep the crate order
+  if (!S.sort) return vis;
+  const rank = r => { const k = KIND_RANK[writeKind(r)]; return k === undefined ? 99 : S.sort * k; };   // nothing to write yet: always last
+  return vis.map((r, i) => [r, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
+}
+/* a track shown under the current filter stays in the list (dimmed) when a change made in the app takes it out of the
+   filter (START chosen, cues written…): it never vanishes under the user's eyes. Changing the filter, the menu or
+   the search, or clicking the active filter again, refreshes the list. */
+const filterKey = () => [S.filter, S.kind || '', (S.q || []).join(' '), S.refreshN || 0].join('|');
+function visible(r) {
+  if (match(r)) return true;
+  if (S.shownKey !== filterKey()) return false;
+  return S.shown?.has(r.path) || false;
+}
+const visRows = () => sortRows([...S.rows.values()].filter(visible));
 function match(r) {
   const f = S.filter;
   if (!matchSearch(r)) return false;
+  if (S.kind && writeKind(r) !== S.kind) return false;
   return f === 'all' || (f === 'todo' && toAnalyse(r)) || (f === 'ok' && r.analysis === 'ok') ||
     (f === 'error' && r.analysis === 'error') || (f === 'towrite' && r.analysis === 'ok' && r.writable && !r.written && !r.nogrid) ||
     (f === 'start' && r.analysis === 'ok' && r.writable && !r.nogrid && ((r.mode === 'structure' && !r.perso && !r.written) || r.auto_start)) ||
@@ -227,33 +248,51 @@ function cueCell(r) {
   if (r.analysis === 'error') return `<span class="muted">${L('rien à écrire')}</span>`;
   if (r.analysis !== 'ok' && !r.written) return `<span class="muted">${L('après l’analyse')}</span>`;
   const m = S.starts[r.path] ? `<span style="color:#ff7a33">${L(S.starts[r.path].move ? 'START déplacé → mes. {k}' : 'START mes. {k}', {k: S.starts[r.path].k + 1})}</span>` :
-    r.mode === 'sorties' ? (r.auto_start ? `${L('Sorties')} · <span style="color:#ff7a33">START ?</span>` : L('Sorties')) : r.mode === 'structure' ? L('Structure') : esc(r.mode);
+    r.mode === 'sorties' ? (r.auto_start ? `${L('Sorties')} · <span style="color:#ff7a33">START ?</span>` : L('Sorties')) : r.mode === 'structure' ? L('Structure') : L('BARS sans START');
   if (S.checking?.has(r.path)) return `<span class="muted">${L('vérification en cours…')}</span>`;
   if (r.resolved) return `<span class="tag ok">${L('réglé')}</span> <span class="muted">${L('retiré de la caisse PhraseCraft')}</span>`;
   const nx = S.excl[r.path]?.size || r.refused || 0;
   const ex = nx ? ` · <span class="muted" title="${L('Cues refusés avec ×. Ils ne seront pas écrits. Clique sur + dans l’aperçu pour les remettre.')}">${L(nx > 1 ? '{n} refusés' : '{n} refusé', {n: nx})}</span>` : '';
   return (r.written ? `${m} · <span class="mag">${L('{n} écrits', {n: r.written})}</span>` : `${m} · <span class="muted">${L('à écrire')}</span>`) + ex;
 }
-function render() {
-  $('#chips').innerHTML = FILTERS.map(([k, l]) => `<button data-f="${k}" class="${S.filter === k ? 'on' : ''}">${l}</button>`).join('');
-  const vis = [...S.rows.values()].filter(match);
+/* the DOM is touched only where something changed: render() runs every second (progress), and rebuilding a few
+   thousand rows each time would make the whole window sluggish. Same rows in the same order: only the rows whose
+   HTML changed are replaced; otherwise the table is rebuilt once. */
+const R = {paths: [], html: [], chips: ''};
+function setHTML(el, html, key) { if (R[key] !== html) { el.innerHTML = html; R[key] = html; } }
+function renderRows(vis) {
   const chk = S.checking || new Set();
-  $('#rows').innerHTML = vis.map(r => `<tr data-p="${esc(r.path)}" class="${S.cur === r.path ? 'sel' : ''}${r.resolved ? ' resolved' : ''}${chk.has(r.path) ? ' checking' : ''}">
+  const html = vis.map(r => `<tr data-p="${esc(r.path)}" class="${S.cur === r.path ? 'sel' : ''}${r.resolved ? ' resolved' : ''}${chk.has(r.path) ? ' checking' : ''}${match(r) ? '' : ' stale'}"${match(r) ? '' : ` title="${esc(L('Ne correspond plus au filtre. Reste affiché jusqu’au prochain changement de filtre (ou reclique sur le filtre).'))}"`}>
     <td class="ck"><input type="checkbox" ${S.checked.has(r.path) ? 'checked' : ''}></td>
     <td title="${esc(r.path)}">${esc(r.title)}</td><td class="muted">${esc(r.where)}</td>
-    <td class="an">${anaCell(r)}</td><td>${r.ncues ?? ''}</td><td>${cueCell(r)}</td></tr>`).join('');
+    <td class="an">${anaCell(r)}</td><td>${r.ncues ?? ''}</td><td>${cueCell(r)}</td></tr>`);
+  const tb = $('#rows'), trs = tb.children;
+  const same = trs.length === vis.length && R.paths.length === vis.length && vis.every((r, i) => r.path === R.paths[i]);
+  if (same) { for (let i = 0; i < html.length; i++) if (html[i] !== R.html[i]) trs[i].outerHTML = html[i]; }
+  else tb.innerHTML = html.join('');
+  R.paths = vis.map(r => r.path); R.html = html;
+}
+function render() {
+  setHTML($('#chips'), FILTERS.map(([k, l]) => `<button data-f="${k}" class="${S.filter === k ? 'on' : ''}">${l}</button>`).join(''), 'chips');
+  const key = filterKey(); if (S.shownKey !== key) { S.shownKey = key; S.shown = new Set(); }
+  const vis = visRows(); vis.forEach(r => S.shown.add(r.path));
+  renderRows(vis);
+  $('#kindSel').classList.toggle('on', !!S.kind);
+  $('#thKind .arrow').textContent = S.sort === 1 ? '▲' : S.sort === -1 ? '▼' : '';
   $('#empty').style.display = S.rows.size ? 'none' : '';
   const n = S.rows.size, todo = [...S.rows.values()].filter(toAnalyse).length, unsup = [...S.rows.values()].filter(r => !r.missing && !r.writable).length;
-  $('#count').textContent = n ? (S.q?.length || S.filter !== 'all' ? L('{v} affichés sur {n} morceaux · {t} à analyser · {c} cochés', {v: vis.length, n, t: todo, c: S.checked.size})
+  $('#count').textContent = n ? (S.q?.length || S.filter !== 'all' || S.kind ? L('{v} affichés sur {n} morceaux · {t} à analyser · {c} cochés', {v: vis.length, n, t: todo, c: S.checked.size})
     : L('{n} morceaux · {t} à analyser · {c} cochés', {n, t: todo, c: S.checked.size}))
     + (unsup ? ' · ' + L('{n} pas pris en charge', {n: unsup}) : '') : '';
   $('#ckAll').checked = vis.length > 0 && vis.every(r => S.checked.has(r.path));
   if (gridTodoN() !== S.noGridSeen) gridTodo();
   updateButtons();
 }
-$('#chips').onclick = e => { const f = e.target.dataset.f; if (f) { S.filter = f; render(); } };
+$('#chips').onclick = e => { const f = e.target.dataset.f; if (f) { if (f === S.filter) S.refreshN = (S.refreshN || 0) + 1; S.filter = f; render(); } };   // same filter again: refresh
+$('#kindSel').onchange = e => { S.kind = e.target.value || null; render(); };
+$('#thKind').onclick = () => { S.sort = S.sort === 1 ? -1 : S.sort === -1 ? 0 : 1; render(); };   // ▲ sorties first, ▼ reversed, off
 $('#ckAll').onchange = e => {
-  for (const r of [...S.rows.values()].filter(match)) e.target.checked ? S.checked.add(r.path) : S.checked.delete(r.path);
+  for (const r of visRows()) e.target.checked ? S.checked.add(r.path) : S.checked.delete(r.path);
   render();
 };
 $('#rows').onclick = e => {
@@ -891,7 +930,7 @@ $('#tl').ondblclick = () => { S.view = null; draw(); };
 /* keyboard: fast validation of a big batch */
 window.onkeydown = e => {
   if (e.target.closest('input, textarea, dialog') || e.metaKey || e.ctrlKey || e.altKey) return;
-  const vis = [...S.rows.values()].filter(match).map(r => r.path), i = vis.indexOf(S.cur);
+  const vis = visRows().map(r => r.path), i = vis.indexOf(S.cur);
   const go = d => { const n = vis[Math.max(0, Math.min(vis.length - 1, (i < 0 ? -1 : i) + d))]; if (n) { openPreview(n);
     document.querySelector(`tr[data-p="${CSS.escape(n)}"]`)?.scrollIntoView({block: 'nearest'}); } };
   const k = e.key;

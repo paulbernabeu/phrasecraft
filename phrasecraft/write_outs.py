@@ -8,10 +8,9 @@ Rules (user, 2026-12-01):
   - START and the countdown ("n BARS") are always kept; the other cues follow write_structure.replaceable
     (keep mode: only PhraseCraft's own cues are replaced; replace mode: all of them, before START too).
 Source: results/<ALLIN1_MODEL>/<id>.json (allin1 + stem_rms), origin = the user's START cue on the Serato grid.
-Dry run by default. --write applies (Serato must be closed) and saves a byte-exact backup (patches.json).
-Usage: .venv/bin/python write_outs.py LIST.json [--write] [--backup DIR]
+Plans only: the app writes them (app/engine.py, backup + verification).
 """
-import json, math, os, re, struct, subprocess, sys, time
+import json, math, os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'base'))
 import tags
 import out_eval as E
@@ -20,7 +19,6 @@ from write_sections import split_entries, cname, cms, cue, make_patch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import paths
 COLOR = 'cc00cc'            # palette v2: OUT* magenta
 MIN_BARS, MAX_S = 16, 300   # S+8 often = the chorus right after START (0:15): wastes a pad; pads fill in time
 # order so late exits (long house tracks: Spiller +100/+125) only appear when pads are left
@@ -149,32 +147,3 @@ def plan(fp):
     if not chosen and not stale: raise ValueError('aucune sortie trouvée : morceau laissé intact')
     if stale: ch.append('retirés (ancienne structure avant le START) : ' + ', '.join(cname(cues[i][1]) for i in stale))
     return make_patch(fp, raw, m2, text, payload, head, ents, tail, stale + free, newcues, ch)
-
-
-if __name__ == '__main__':
-    L = json.load(open(sys.argv[1])); paths = [x['path'] if isinstance(x, dict) else x for x in L]
-    WRITE = '--write' in sys.argv
-    bk = sys.argv[sys.argv.index('--backup') + 1] if '--backup' in sys.argv else \
-        os.path.join(paths.BACKUPS, 'sorties-' + time.strftime('%Y%m%d-%H%M'))
-    plans = []; errors = []
-    for fp in paths:
-        try:
-            pt, ch, expect = plan(fp); plans.append((fp, pt, expect))
-            print(os.path.basename(fp)[:70]); [print('   ', c) for c in ch]
-        except Exception as ex:
-            errors.append((fp, str(ex))); print('ERREUR', os.path.basename(fp)[:60], '-', ex)
-    print(f'\n{len(plans)} fichiers prêts, {len(errors)} erreurs')
-    if WRITE:
-        assert subprocess.run(['pgrep', '-x', 'Serato DJ Pro'], capture_output=True).returncode != 0, 'Serato ouvert : ferme-le'
-        os.makedirs(bk, exist_ok=True); assert not os.path.exists(os.path.join(bk, 'patches.json'))
-        json.dump([dict(path=fp, offset=k, orig_hex=o.hex(), new_hex=n.hex()) for fp, pt, _ in plans for k, o, n in pt],
-                  open(os.path.join(bk, 'patches.json'), 'w'), ensure_ascii=False, indent=0)
-        for fp, pt, expect in plans:
-            size = os.path.getsize(fp)
-            with open(fp, 'r+b') as f:
-                for k, o, n in pt:
-                    f.seek(k); assert f.read(len(o)) == o; f.seek(k); f.write(n)
-            assert os.path.getsize(fp) == size
-            after = tags.parse_markers2(tags.get_raw(fp)['Serato Markers2'])
-            assert sorted(c['name'] for c in after) == expect, fp
-        print('ÉCRIT et vérifié. Sauvegarde (restauration octet par octet) :', bk)

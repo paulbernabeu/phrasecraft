@@ -26,7 +26,7 @@ class Queue:
         """remaining work on disk: resumable after a crash / reboot / app closed."""
         left = ([self.cur] if self.cur else []) + self.batch + self.todo
         try:
-            if left: json.dump(left, open(self.QF, 'w'), ensure_ascii=False)
+            if left: EN.paths.save_json(self.QF, left)
             elif os.path.exists(self.QF): os.unlink(self.QF)
         except OSError: pass
 
@@ -56,9 +56,9 @@ class Queue:
                 if not self.todo: self.proc = None; self.cur = None; self.save(); return
                 batch, self.todo = self.todo[:], []; self.batch = batch[:]
                 fd, lst = tempfile.mkstemp(suffix='.json'); os.write(fd, json.dumps(batch).encode()); os.close(fd)
-                errlog = open(os.path.join(EN.paths.LOGS, 'analyse.log'), 'a')    # worker errors -> Journaux/analyse.log
-                self.proc = subprocess.Popen([PY, os.path.join(APP, 'worker.py'), lst], start_new_session=True,
-                                             stdout=subprocess.PIPE, stderr=errlog, text=True, cwd=EN.HERE)
+                with open(os.path.join(EN.paths.LOGS, 'analyse.log'), 'a') as errlog:   # worker errors -> Journaux/analyse.log
+                    self.proc = subprocess.Popen([PY, os.path.join(APP, 'worker.py'), lst], start_new_session=True,
+                                                 stdout=subprocess.PIPE, stderr=errlog, text=True, cwd=EN.HERE)
                 subprocess.Popen(['caffeinate', '-ims', '-w', str(self.proc.pid)])     # no sleep while analysing
                 self.started = self.started or time.time()
             for line in self.proc.stdout:
@@ -73,7 +73,7 @@ class Queue:
                     TO_CHECK.add(e['path'])          # crates checked once the batch is over (analysis never slowed)
                     if e['ok']:
                         self.times = (self.times + [e['seconds']])[-50:]
-                        try: json.dump(self.times, open(EN.paths.STATS, 'w'))
+                        try: EN.paths.save_json(EN.paths.STATS, self.times)
                         except OSError: pass
                     self.cur = None; self.save()
             self.proc.wait(); os.unlink(lst)
@@ -100,8 +100,22 @@ WRITE = dict(running=False, done=0, total=0, result=None)
 REFRESH = dict(running=False, done=0, total=0, reason=None, paths=[], result=None, at=0, ready_seen=[])
 
 
+MAX_BODY = 20 << 20                # largest JSON body accepted (a write of thousands of tracks is far below)
+# the page and its scripts only (no inline script, no other site): a stray name in a tag can never run as code
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+       "media-src 'self' blob:; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; "
+       "frame-ancestors 'none'; form-action 'none'")
+
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
+
+    def trusted(self):
+        """only the app's own page (or a local program) talks to the engine. A web page open in a browser cannot:
+        another site name pointing at 127.0.0.1 (DNS rebinding) has the wrong Host, and the browser marks every
+        request coming from another site (Sec-Fetch-Site), including another localhost port."""
+        if self.headers.get('Host') not in (f'127.0.0.1:{PORT}', f'localhost:{PORT}'): return False
+        return self.headers.get('Sec-Fetch-Site') in (None, 'same-origin', 'none')
 
     def send(self, obj, code=200):
         b = json.dumps(obj, ensure_ascii=False).encode()
@@ -109,7 +123,8 @@ class H(BaseHTTPRequestHandler):
         self.end_headers(); self.wfile.write(b)
 
     def body(self):
-        n = int(self.headers.get('Content-Length', 0))
+        n = int(self.headers.get('Content-Length') or 0)
+        if not 0 <= n <= MAX_BODY: raise ValueError('requête trop grande')
         return json.loads(self.rfile.read(n) or b'{}')
 
     def file(self, path, ctype):
@@ -122,6 +137,8 @@ class H(BaseHTTPRequestHandler):
         else:
             self.send_response(200)
         self.send_header('Content-Type', ctype); self.send_header('Accept-Ranges', 'bytes')
+        if ctype.startswith('text/html'): self.send_header('Content-Security-Policy', CSP)
+        self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Content-Length', b - a + 1); self.end_headers()
         with open(path, 'rb') as f:
             f.seek(a); left = b - a + 1
@@ -134,6 +151,7 @@ class H(BaseHTTPRequestHandler):
 
     def do_GET(self):
         u = urllib.parse.urlparse(self.path); q = urllib.parse.parse_qs(u.query)
+        if not self.trusted(): return self.send(dict(error=EN.tr('origine refusée')), 403)
         try:
             if u.path in ('/', '/index.html'): return self.file(os.path.join(UI, 'index.html'), MIME['.html'])
             if u.path.startswith('/ui/'):
@@ -142,7 +160,7 @@ class H(BaseHTTPRequestHandler):
             if u.path == '/api/crates': return self.send(EN.crates())
             if u.path == '/api/new': return self.send(EN.rows(EN.new_tracks()))
             if u.path == '/api/progress':
-                return self.send(dict(Q.state(), write=WRITE, serato=EN.serato_open(),
+                return self.send(dict(Q.state(), write=WRITE, serato=EN.serato_seen(),
                                       resumable=len(Q.resumable()), retrain=RETRAIN, refresh=REFRESH))
             if u.path == '/api/backups': return self.send(EN.backups())
             if u.path == '/api/version':
@@ -159,7 +177,7 @@ class H(BaseHTTPRequestHandler):
                                       on=EN.settings().get('serato_crates', True)))
             if u.path == '/api/learning':
                 import learn
-                return self.send(dict(learn.counts(), history=learn.history(), has_prev=os.path.exists(learn.PREV)))
+                return self.send(dict(learn.counts(), history=learn.history(), has_prev=learn.has_prev()))
             if u.path == '/api/preview':
                 st = dict(k=int(q['start'][0]), auto=q.get('auto', ['0'])[0] == '1', move=q.get('move', ['0'])[0] == '1') if 'start' in q else None
                 return self.send(EN.preview(q['path'][0], st))
@@ -175,7 +193,7 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):
         u = urllib.parse.urlparse(self.path)
-        if self.headers.get('Origin') not in (None, f'http://127.0.0.1:{PORT}', f'http://localhost:{PORT}', 'tauri://localhost'):
+        if not self.trusted() or self.headers.get('Origin') not in (None, f'http://127.0.0.1:{PORT}', f'http://localhost:{PORT}', 'tauri://localhost'):
             return self.send(dict(error=EN.tr('origine refusée')), 403)
         try:
             d = self.body()
@@ -229,7 +247,7 @@ class H(BaseHTTPRequestHandler):
                         g = EN.write_grid(d['paths'], prog, crates=False) if d.get('fix_grid') else None
                         WRITE['result'] = EN.write(d['paths'], prog, d.get('starts'), d.get('auto_sure', False), d.get('exclude'))
                         if g: WRITE['result'].update(grids=g['written'], grid_backup=g.get('backup'))
-                    except Exception as ex: WRITE['result'] = dict(error=str(ex))
+                    except Exception as ex: WRITE['result'] = dict(error=EN.human_error(ex), raw=str(ex))
                     WRITE['running'] = False; EN._cache.clear()
                 threading.Thread(target=job, daemon=True).start()
                 return self.send(WRITE)
@@ -264,7 +282,7 @@ class H(BaseHTTPRequestHandler):
 
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 8765
 def start_retrain(auto=False):
-    """learn.py in the background (~30 s): adopts the new START detector only if it does at least as well."""
+    """learn.py in the background (~30 s; ~1 min more the first time after an update that changes the features): adopts the new START detector only if it does at least as well."""
     if RETRAIN['running']: return
     RETRAIN.update(running=True, result=None, started=time.time(), auto=auto)
     def job():
@@ -275,14 +293,18 @@ def start_retrain(auto=False):
 
 
 def auto_learn():
-    """every 5 min, when nothing else runs: retrain after learn.EVERY new validated STARTs."""
+    """every 5 min, when nothing else runs: retrain after learn.EVERY new validated STARTs. A detector the user trained
+    with an earlier PhraseCraft (other features) is retrained on their STARTs at the first quiet moment, so what the
+    app learnt from them is kept (until then the shipped detector proposes the STARTs)."""
     import learn
     def run():
+        first = True
         while True:
-            time.sleep(300)
+            time.sleep(30 if first else 300)
             try:
                 if Q.proc or Q.todo or WRITE['running'] or RETRAIN['running']: continue
-                if learn.counts()['since_last'] >= learn.EVERY: start_retrain(auto=True)
+                if (first and EN.start_model_outdated()) or learn.counts()['since_last'] >= learn.EVERY: start_retrain(auto=True)
+                first = False
             except Exception: pass
     threading.Thread(target=run, daemon=True).start()
 
@@ -300,7 +322,7 @@ def refresh_changed(reason):
     if changed:
         REFRESH.update(running=True, done=0, total=len(changed), reason=reason, paths=changed, result=None)
         try: r = EN.crates_watch(lambda k, n: REFRESH.update(done=k, total=n), changed)
-        except Exception as ex: r = dict(error=str(ex))
+        except Exception as ex: r = dict(error=EN.human_error(ex), raw=str(ex))
     else: r = None
     # tracks whose grid is now fine but which still wait for their cues: the UI offers 'Écrire maintenant'
     ready = _safe(EN.awaiting_ready) or []
@@ -320,7 +342,7 @@ def crates_keeper():
         was_open, last = EN.serato_open(), time.time()
         while True:
             time.sleep(1)
-            now_open = EN.serato_open()
+            now_open = EN.serato_seen()
             analysing = Q.proc or Q.todo
             if was_open and not now_open and not WRITE['running']:
                 # Serato just quit and has rewritten its crates from memory (old content): put ours back at once.

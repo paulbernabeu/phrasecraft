@@ -2,6 +2,7 @@
 Entry: set(1: 00/7f) start(4 serato32) endset(1) end(4) 00 7f*5, color(4 serato32 @16), type(1 @20), locked(1)."""
 import struct
 
+
 def s32dec(b):
     return ((b[0] & 0x7f) << 21) | ((b[1] & 0x7f) << 14) | ((b[2] & 0x7f) << 7) | (b[3] & 0x7f)
 
@@ -11,6 +12,7 @@ def s32enc(v):
 def entries(m_):
     n = struct.unpack('>I', m_[2:6])[0]
     return [bytes(m_[6 + i * 22: 6 + i * 22 + 22]) for i in range(n)]
+
 
 def decode(e):
     if e[0] == 0x7f: return None

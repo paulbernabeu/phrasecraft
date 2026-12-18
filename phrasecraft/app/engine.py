@@ -29,7 +29,15 @@ def result_file(p): return E.result_path(p)          # NFC / NFD tolerant
 
 
 def serato_open():
+    """asked right before any write: always checked now."""
     return subprocess.run(['pgrep', '-x', 'Serato DJ Pro'], capture_output=True).returncode == 0
+
+
+_seen = [0.0, False]
+def serato_seen():
+    """for what is only shown or watched (status light, crate keeper): at most one check per second, shared."""
+    if time.time() - _seen[0] >= 1.0: _seen[1] = serato_open(); _seen[0] = time.time()
+    return _seen[1]
 
 
 # ---------------- crates ----------------
@@ -76,18 +84,6 @@ def use_serato(d):
     SERATO = d; SUB = os.path.join(d, 'Subcrates'); SMART = os.path.join(d, 'SmartCrates'); ROOT = paths.track_root(d)
 
 
-def smart_crates():
-    """Serato smart crates (.scrate): Serato caches the matching tracks in the file (otrk/ptrk, like a crate)."""
-    out = []
-    for f in sorted(glob.glob(os.path.join(SMART, '*.scrate'))):
-        name = os.path.basename(f)[:-7]
-        parts = [x.replace('␛␛2f', '/') for x in name.split('≫≫')]
-        try: n = len(E.crate_paths(f))
-        except Exception: n = 0
-        out.append(dict(id='smart:' + name, parts=parts, n=n, smart=True))
-    return out
-
-
 def crate_file(i):
     if i.startswith('smart:'):
         f = os.path.join(SMART, i[6:] + '.scrate'); base = SMART
@@ -124,7 +120,7 @@ SETTINGS_F = paths.SETTINGS
 DEFAULTS = dict(new_roots=list(NEW_ROOTS), serato_dir='',
                 exit_min_bars=16,      # first exit at least N bars after START
                 exit_max_min=5.0,      # last exit at most N minutes after START
-                start_auto='prudent',  # automatic 'START ?' when writing: prudent = top 25 % (~84 % exact), normal = top 50 % (~73 %), off
+                start_auto='prudent',  # automatic 'START ?' when writing: prudent = top 25 % (~94 % exact), normal = top 50 % (~82 %), off
                 complete_countdown=False,   # tracks with a START: add the usual 16/8/4 BARS missing that fit
                 replace_cues=False,    # True: a write replaces every cue (START + countdown kept); False: only free pads + our own cues
                 serato_crates=True,    # keep the 'PhraseCraft' crates (what to check in Serato) up to date
@@ -148,10 +144,11 @@ def save_settings(d):
         if CN.names({**cur, **d}) != old: d = dict(d, cue_names_seen=CN.remember(old))
     cur.update({k: v for k, v in d.items() if k in DEFAULTS})
     if 'lang' in d and d['lang'] not in CHECK_NAMES: cur['lang'] = 'fr'
-    json.dump(cur, open(SETTINGS_F, 'w'), ensure_ascii=False, indent=1)
+    paths.save_json(SETTINGS_F, cur, indent=1)
     use_serato(paths.serato_dir()); _cache.clear()
     if 'lang' in d:                                      # the PhraseCraft crates take the new language's names
-        _apply_lang(); _st = _crate_state(); _st['pending'] = True; json.dump(_st, open(CRATES_F, 'w'), ensure_ascii=False, indent=0)
+        _apply_lang()
+        with CRATES_LOCK: _st = _crate_state(); _st['pending'] = True; _crate_save(_st)
         _safe_sync()
     return dict(cur, serato_found=SERATO, serato_candidates=paths.serato_candidates(), cue_presets=CN.PRESETS, cue_current=CN.names(cur))
 
@@ -196,7 +193,7 @@ def status(p, where=''):
     row['mode'] = 'sorties' if row['start'] else ('structure' if not row['bars'] else 'BARS sans START')
     row['written'] = sum(c['color'] == EXIT_COL for c in cues)
     row['ncues'] = len(cues)
-    _cache[p] = (m, row)
+    if p not in tags.VIRTUAL: _cache[p] = (m, row)
     return row
 
 
@@ -213,7 +210,11 @@ def _apply_settings():
 
 # cues the user switched off in the preview: dropped right before the patch is built (all planners go through here)
 import struct as _struct, write_sections as _WSEC
-_EXCL = {'ms': None}
+class _Excl(threading.local):          # per thread: a preview never changes what a running write leaves out
+    def __init__(self): self.ms = None; self.show_refused = False
+
+
+_EXCL = _Excl()
 _make_patch_orig = _WSEC.make_patch
 
 
@@ -232,7 +233,7 @@ def quantize_ms(ms, ba):
 
 
 def _make_patch(fp, raw, m2, text, payload, head, ents, tail, free, newcues, ch):
-    ex = list(_EXCL['ms'] or []); rf = [] if _EXCL.get('show_refused') else refused(fp)
+    ex = list(_EXCL.ms or []); rf = [] if _EXCL.show_refused else refused(fp)
     if ex or rf:    # switched off for this write (ex: exact) / refused for good (rf: our exits only, within a beat)
         try: _, bx = tags.grid_beat_times(fp, raw)
         except Exception: bx = None
@@ -262,7 +263,7 @@ def _plan(p, start=None, exclude=None, show_refused=False):
     """-> (patches, log lines, expected names, mode). start={'k': bar index, 'auto': bool} = START chosen in the app;
     exclude = positions (ms) of proposed cues switched off in the preview; the user's lasting refusals (×) are always
     left out, except for the preview (show_refused) which shows them struck through, with + to put them back."""
-    _EXCL['ms'] = exclude or None; _EXCL['show_refused'] = show_refused
+    _EXCL.ms = exclude or None; _EXCL.show_refused = show_refused
     try:
         if not m2_missing(p): return _plan_inner(p, start)
         # no cue zone yet (Serato 5 makes none for a FLAC that never had a cue, even once loaded): planned on a copy in
@@ -272,7 +273,7 @@ def _plan(p, start=None, exclude=None, show_refused=False):
         try: pt, ch, expect, mode = _plan_inner(p, start)
         finally: tags.VIRTUAL.pop(p, None)
         return _merged(data, v, pt), ['zone des cues créée'] + ch, expect, mode
-    finally: _EXCL['ms'] = None; _EXCL['show_refused'] = False
+    finally: _EXCL.ms = None; _EXCL.show_refused = False
 
 
 # ---------------- cues refused by the user (× in the preview): never written again at that place ----------------
@@ -294,7 +295,7 @@ def refuse(p, ms, on=True):
     if on: cur.append(int(ms))
     if cur: d[p] = sorted(cur)
     else: d.pop(p, None)
-    json.dump(d, open(REFUS_F, 'w'), ensure_ascii=False, indent=0)
+    paths.save_json(REFUS_F, d, indent=0)
     return dict(path=p, refused=d.get(p, []))
 
 
@@ -563,7 +564,8 @@ def preview(p, start=None):
             try: out['start_off_beat'] = start_off_beat(p, cur)
             except Exception: pass
         try:
-            if not status(p)['start'] and not status(p)['bars']:
+            st = status(p)
+            if not st['start'] and not st['bars']:
                 out['start_proposal'] = start_proposal(p)
             pt, ch, expect, mode = _plan(p, start, show_refused=True)
             out['mode'] = mode
@@ -594,6 +596,8 @@ _PLAIN = [
     (r'pas de Markers2', 'Serato n’a pas encore préparé ce morceau. Charge-le une fois dans Serato, puis recommence.'),
     (r'base64|longueur FLAC|trouvé \d+ fois|introuvable|Markers_|ID3 non géré', 'Format de tag inattendu : PhraseCraft préfère ne pas modifier ce fichier.'),
     (r'modifié entre-temps', 'Le fichier a changé pendant l’écriture. Relance l’écriture.'),
+    (r'grille pas encore juste', 'La grille a été recalée mais ne tombe pas encore juste. Vérifie-la dans Serato.'),
+    (r'taille du fichier changée', 'Le fichier n’a plus la même taille après l’écriture. Remets-le comme avant avec « Annuler une écriture… ».'),
     (r'vérification après écriture', 'Les cues relus après l’écriture ne sont pas ceux attendus. Relance l’écriture.'),
     (r'analyse en erreur', 'L’analyse de ce morceau a échoué. Relance l’analyse.'),
     (r'pas analysé', 'Pas encore analysé.'),
@@ -669,7 +673,7 @@ def free_gb(path=None):
 
 def write(files, progress=None, starts=None, auto_sure=False, exclude=None):
     """starts: {path: {'k', 'auto'}} chosen in the preview; auto_sure: 'START ?' on tracks without START/BARS/personal
-    cues where the detector is sure (top quarter, ~84 % exact)."""
+    cues where the detector is sure (top quarter, ~94 % exact)."""
     if serato_open(): raise RuntimeError('Serato est ouvert : ferme-le avant d’écrire')
     plans, errors = [], []; starts = dict(starts or {})
     for i, p in enumerate(files):
@@ -689,28 +693,7 @@ def write(files, progress=None, starts=None, auto_sure=False, exclude=None):
     if not plans:
         _awaiting_note(errors, files)
         _crates_after(files, errors, progress); return dict(written=0, unchanged=len(same), errors=errors, backup=None)
-    bk = paths.new_backup('cues')
-    json.dump([dict(path=p, offset=k, orig_hex=o.hex(), new_hex=n.hex(), mode=mode,
-                    **(dict(created=True, m2_hex=pt.m2.hex()) if getattr(pt, 'm2', None) else {}))
-               for p, pt, _, mode in plans for k, o, n in pt],
-              open(os.path.join(bk, 'patches.json'), 'w'), ensure_ascii=False, indent=0)
-    done = 0
-    for p, pt, expect, mode in plans:
-        try:
-            size = os.path.getsize(p)
-            with open(p, 'r+b') as f:
-                for k, o, n in pt:
-                    f.seek(k)
-                    if f.read(len(o)) != o: raise ValueError('fichier modifié entre-temps')
-                for k, o, n in pt:
-                    f.seek(k); f.write(n)
-            assert os.path.getsize(p) == size
-            after = tags.parse_markers2(tags.get_raw(p)['Serato Markers2'])
-            if sorted(c['name'] for c in after) != expect: raise ValueError('vérification après écriture : cues différents')
-            done += 1
-        except Exception as ex:
-            errors.append(dict(path=p, error=human_error(ex), raw=str(ex)))
-        if progress: progress(done, len(plans), 'écriture')
+    done, errs, bk = _commit(plans, 'cues', _same_cues, progress); errors += errs
     _crates_after(files, errors, progress)
     return dict(written=done, unchanged=len(same), errors=errors, backup=bk)
 
@@ -721,10 +704,11 @@ GRID_REFUSED = 'la grille Serato ne colle pas'
 def _awaiting_note(errors, planned):
     """tracks whose cues were refused because of their grid wait for them ('awaiting'); planned ones no longer do."""
     try:
-        d = _crate_state(); aw = set(d.get('awaiting', []))
-        aw |= {e['path'] for e in errors if GRID_REFUSED in e.get('raw', e.get('error', ''))}
-        aw -= set(planned)
-        d['awaiting'] = sorted(aw); json.dump(d, open(CRATES_F, 'w'), ensure_ascii=False, indent=0)
+        with CRATES_LOCK:
+            d = _crate_state(); aw = set(d.get('awaiting', []))
+            aw |= {e['path'] for e in errors if GRID_REFUSED in e.get('raw', e.get('error', ''))}
+            aw -= set(planned)
+            d['awaiting'] = sorted(aw); _crate_save(d)
     except Exception: pass
 
 
@@ -753,6 +737,47 @@ def _crates_after(files, errors, progress=None):
             if 'aucune sortie' in e.get('raw', e.get('error', '')): noexit[e['path']] = True
         crates_update(files, noexit, progress=(lambda k, n: progress(k, n, 'caisses')) if progress else None)
     except Exception: pass
+
+
+def _commit(plans, kind, verify, progress=None):
+    """the ONE place PhraseCraft writes into audio files. plans: [(path, patch, expect, mode)], patch = [(offset, old,
+    new)] of same-size blocks. Byte-exact backup first (patches.json, on disk before any file is touched), then per
+    file: bytes still as planned, blocks written, size unchanged, result read back (verify(path, expect) -> None or
+    why). A failing file never stops the others. -> (files done, errors, backup folder)."""
+    bk = paths.new_backup(kind)
+    rec = [dict(path=p, offset=k, orig_hex=o.hex(), new_hex=n.hex(), mode=mode,
+                **(dict(created=True, m2_hex=pt.m2.hex()) if getattr(pt, 'm2', None) else {}))
+           for p, pt, _, mode in plans for k, o, n in pt]
+    with open(os.path.join(bk, 'patches.json'), 'w') as f:
+        json.dump(rec, f, ensure_ascii=False, indent=0); f.flush(); os.fsync(f.fileno())
+    done, errors = 0, []
+    for p, pt, expect, mode in plans:
+        try:
+            size = os.path.getsize(p)
+            with open(p, 'r+b') as f:
+                for k, o, n in pt:
+                    f.seek(k)
+                    if f.read(len(o)) != o: raise ValueError('fichier modifié entre-temps')
+                for k, o, n in pt: f.seek(k); f.write(n)
+            if os.path.getsize(p) != size: raise ValueError('vérification après écriture : taille du fichier changée')
+            why = verify(p, expect)
+            if why: raise ValueError(why)
+            done += 1
+        except Exception as ex:
+            errors.append(dict(path=p, error=human_error(ex), raw=str(ex)))
+        if progress: progress(done, len(plans), 'écriture')
+    _cache.clear()
+    return done, errors, bk
+
+
+def _same_cues(p, expect):
+    names = sorted(c['name'] for c in tags.parse_markers2(tags.get_raw(p)['Serato Markers2']))
+    return None if names == expect else 'vérification après écriture : cues différents'
+
+
+def _grid_on_bar(p, _):
+    g = grid_check(p)
+    return None if g and g['phase'] == 0 and abs(g['beat_offset']) <= 0.06 else 'vérification après écriture : grille pas encore juste'
 
 
 def _restored(d):
@@ -819,7 +844,7 @@ def undo(d, only=None):
     allp = {x['path'] for x in json.load(open(os.path.join(d, 'patches.json')))}
     done |= back
     if done >= allp: open(os.path.join(d, 'ANNULE'), 'w').write(time.strftime('%Y-%m-%d %H:%M:%S'))
-    else: json.dump(sorted(done), open(os.path.join(d, 'annules.json'), 'w'), ensure_ascii=False, indent=0)
+    else: paths.save_json(os.path.join(d, 'annules.json'), sorted(done), indent=0)
     try: crates_update(sorted(p for p in back if os.path.exists(p)))     # undo changes what's to check
     except Exception: pass
     _cache.clear()
@@ -870,12 +895,26 @@ START_COL = AUTO_COL = 'cc0000'      # 'START ?' (to check) has the official STA
 _model = {}
 
 
+def _load_model(f):
+    import pickle, start_eval as SE
+    try:
+        with open(f, 'rb') as fh: m = pickle.load(fh)
+    except (OSError, ValueError, EOFError, pickle.UnpicklingError, AttributeError, ImportError): return None
+    return m if SE.usable(m) else None
+
+
 def start_model():
+    """the user's own detector if it was trained with the current features, else the one shipped with the app (an
+    older own detector is retrained in the background: start_model_outdated)."""
     if 'm' not in _model:
-        import pickle
-        f = paths.start_model_path()
-        _model['m'] = pickle.load(open(f, 'rb')) if os.path.exists(f) else None
+        _model['m'] = _load_model(paths.start_model_path()) or _load_model(paths.BUNDLED_MODEL)
     return _model['m']
+
+
+def start_model_outdated():
+    """the user has an own detector made by an earlier PhraseCraft (other features): to retrain once, on their STARTs."""
+    f = os.path.join(paths.MODELS, 'start_model.pkl')
+    return os.path.exists(f) and _load_model(f) is None
 
 
 def countdown(k):
@@ -981,7 +1020,7 @@ _fit_lock = threading.Lock()
 def _fit_save():
     with _fit_lock:          # several tracks are checked at once
         try:
-            tmp = _FIT_F + '.part'; json.dump(dict(_fit_cache), open(tmp, 'w')); os.replace(tmp, _FIT_F)
+            paths.save_json(_FIT_F, dict(_fit_cache))
         except OSError: pass
 def grid_fit_audio(p, ba, r):
     """how well the grid's beats hit the audio attacks, relative to allin1's beats (1.0 = as well as allin1).
@@ -1098,133 +1137,26 @@ def write_grid(files, progress=None, crates=True):
         try:
             g = grid_check(p)
             if not g or g['state'] not in ('shift', 'retempo'): raise ValueError('grille non recalable automatiquement')
-            if g['state'] == 'shift': pt, dt = plan_grid(p, g['shift']); plans.append((p, pt, g['shift']))
-            else: pt, bpm = plan_regrid(p); plans.append((p, pt, 0.0))
+            s = g['shift'] if g['state'] == 'shift' else 0.0
+            pt = plan_grid(p, s)[0] if g['state'] == 'shift' else plan_regrid(p)[0]
+            plans.append((p, pt, None, f'grille {s:+.2f} temps'))
         except Exception as ex:
-            errors.append(dict(path=p, error=str(ex)))
+            errors.append(dict(path=p, error=human_error(ex), raw=str(ex)))
     if not plans: return dict(written=0, errors=errors, backup=None)
-    bk = paths.new_backup('grille')
-    json.dump([dict(path=p, offset=k, orig_hex=o.hex(), new_hex=n.hex(), mode=f'grille {s:+.2f} temps')
-               for p, pt, s in plans for k, o, n in pt], open(os.path.join(bk, 'patches.json'), 'w'), indent=0)
-    done = 0
-    for p, pt, s in plans:
-        size = os.path.getsize(p)
-        with open(p, 'r+b') as f:
-            for k, o, n in pt:
-                f.seek(k); assert f.read(len(o)) == o; f.seek(k); f.write(n)
-        assert os.path.getsize(p) == size
-        g = grid_check(p)
-        if g['phase'] != 0 or abs(g['beat_offset']) > 0.06:
-            errors.append(dict(path=p, error=f'vérification : phase {g["phase"]}, écart {g["beat_offset"]} après recalage'))
-        else: done += 1
-    _cache.clear()
+    done, errs, bk = _commit(plans, 'grille', _grid_on_bar); errors += errs
     if crates:
         try: crates_update(files)
         except Exception: pass
     return dict(written=done, errors=errors, backup=bk)
 
 
-# ---------------- automatic flexible grid (EXPERIMENTAL, not wired in the UI: the user runs Serato Lucid instead) ---
-def flex_markers(r, max_err=0.015):
-    """allin1 downbeats -> BeatGrid markers [(pos, beats)] + terminal bpm; consecutive bars merged while a straight
-    tempo line keeps every beat within max_err s (few markers when the tempo is steady)."""
-    bt = np.array(r['beats']); pos = np.array(r['beat_positions'])
-    db = [i for i in range(len(bt)) if pos[i] == 1]
-    if len(db) < 4: raise ValueError('pas assez de temps forts')
-    marks, i0 = [], db[0]
-    k = 1
-    while k < len(db):
-        j = k
-        while j + 1 < len(db):           # try to extend the segment [i0, db[j+1]]
-            i1 = db[j + 1]; seg = bt[i0:i1 + 1]; n = i1 - i0
-            lin = bt[i0] + (bt[i1] - bt[i0]) * np.arange(n + 1) / n
-            if np.max(np.abs(seg - lin)) > max_err: break
-            j += 1
-        i1 = db[j]; marks.append((float(bt[i0]), int(i1 - i0))); i0 = i1; k = j + 1
-    last_bpm = 60.0 / float(np.median(np.diff(bt[i0:])) if len(bt) - i0 > 2 else np.median(np.diff(bt)))
-    return marks, float(bt[i0]), last_bpm
-
-
-def beatgrid_bytes(old, marks, last_pos, last_bpm):
-    import struct
-    n_old = struct.unpack('>I', old[2:6])[0]; tail = old[6 + 8 * n_old:]
-    b = old[:2] + struct.pack('>I', len(marks) + 1)
-    for p, n in marks: b += struct.pack('>fI', p, n)
-    return b + struct.pack('>ff', last_pos, last_bpm) + tail
-
-
+# ---------------- FLAC metadata blocks ----------------
 def _flac_meta(data):
     blocks, p, last = [], 4, False
     while not last:
         h = data[p]; last = bool(h & 0x80); t = h & 0x7f; ln = int.from_bytes(data[p + 1:p + 4], 'big')
         blocks.append([t, bytes(data[p + 4:p + 4 + ln])]); p += 4 + ln
     return blocks, p
-
-
-def _flac_set_comment(block, key, value):
-    import struct
-    vl = struct.unpack('<I', block[:4])[0]; out = block[:4 + vl]; p = 4 + vl
-    n = struct.unpack('<I', block[p:p + 4])[0]; p += 4; items = []
-    for _ in range(n):
-        l = struct.unpack('<I', block[p:p + 4])[0]; items.append(block[p + 4:p + 4 + l]); p += 4 + l
-    k = [i for i, it in enumerate(items) if it.split(b'=', 1)[0].upper() == key.encode()]
-    if len(k) != 1: raise ValueError(f'{key} trouvé {len(k)} fois')
-    items[k[0]] = key.encode() + b'=' + value.encode()
-    return out + struct.pack('<I', len(items)) + b''.join(struct.pack('<I', len(it)) + it for it in items) + block[p:]
-
-
-def plan_flexgrid(p):
-    """write a flexible BeatGrid from allin1 beats, using the tag padding only (audio untouched, same file size)."""
-    import struct
-    from write_sections import find_style, encode
-    raw = tags.get_raw(p); bg = raw.get('Serato BeatGrid')
-    if 'Serato Tempo Map' in raw: raise ValueError('grille Lucid : relance Lucid dans Serato')
-    if not bg: raise ValueError('pas de grille Serato')
-    r = json.load(open(result_file(p)))
-    marks, lp, lb = flex_markers(r)
-    new = beatgrid_bytes(bg, marks, lp, lb)
-    data = open(p, 'rb').read(); ext = os.path.splitext(p)[1].lower()
-    if ext == '.flac':
-        blocks, end = _flac_meta(data)
-        vi = [i for i, b in enumerate(blocks) if b[0] == 4]; pi = [i for i, b in enumerate(blocks) if b[0] == 1]
-        if len(vi) != 1 or not pi: raise ValueError('FLAC sans bloc de réserve (padding)')
-        vc = tags._flac_vorbis(p)['SERATO_BEATGRID']
-        outer = tags._b64(vc); hdr = outer[:len(outer) - len(bg)]; assert hdr + bg == outer
-        st = find_style(outer, vc.strip())
-        if st is None: raise ValueError('style base64 FLAC inconnu')
-        nv = encode(hdr + new, st) + vc[len(vc.strip()):]
-        blocks[vi[0]][1] = _flac_set_comment(blocks[vi[0]][1], 'SERATO_BEATGRID', nv)
-        grow = sum(len(b[1]) for b in blocks) - (end - 4 - 4 * len(blocks))
-        pad = blocks[pi[-1]]
-        if len(pad[1]) - grow < 64: raise ValueError('pas assez de réserve dans le FLAC')
-        pad[1] = b'\0' * (len(pad[1]) - grow)
-        meta = b''.join(bytes([(t & 0x7f) | (0x80 if i == len(blocks) - 1 else 0)]) + len(b).to_bytes(3, 'big') + b
-                        for i, (t, b) in enumerate(blocks))
-        assert len(meta) == end - 4
-        pt = [(4, data[4:end], meta)]
-    elif ext == '.mp3':
-        if data[:3] != b'ID3' or data[3] not in (3, 4): raise ValueError('tag ID3 non géré')
-        v = data[3]; size = sum((data[6 + i] & 0x7f) << (7 * (3 - i)) for i in range(4)); body = data[10:10 + size]
-        enc = (lambda n: n.to_bytes(4, 'big')) if v == 3 else (lambda n: bytes([(n >> 21) & 0x7f, (n >> 14) & 0x7f, (n >> 7) & 0x7f, n & 0x7f]))
-        dec = (lambda b: int.from_bytes(b, 'big')) if v == 3 else (lambda b: sum((b[k] & 0x7f) << (7 * (3 - k)) for k in range(4)))
-        frames, i = [], 0
-        while i + 10 <= len(body) and body[i:i + 4] != b'\0\0\0\0':
-            fs = dec(body[i + 4:i + 8]); frames.append(body[i:i + 10 + fs]); i += 10 + fs
-        pad = len(body) - i
-        k = [j for j, fr in enumerate(frames) if fr[:4] == b'GEOB' and b'Serato BeatGrid\0' in fr[10:80]]
-        if len(k) != 1: raise ValueError('GEOB BeatGrid introuvable')
-        fr = frames[k[0]]; cut = fr.index(b'Serato BeatGrid\0') + len(b'Serato BeatGrid\0')
-        assert fr[cut:] == bg
-        nfr = fr[:4] + enc(len(fr) - 10 + len(new) - len(bg)) + fr[8:cut] + new
-        grow = len(nfr) - len(fr)
-        if pad - grow < 16: raise ValueError(f'pas assez de réserve dans le MP3 ({pad} o)')
-        frames[k[0]] = nfr
-        nbody = b''.join(frames); nbody += b'\0' * (size - len(nbody))
-        pt = [(10, body, nbody)]
-    else:
-        raise ValueError('grille flexible : FLAC et MP3 seulement')
-    for k_, o, n in pt: assert len(o) == len(n) and data[k_:k_ + len(o)] == o
-    return pt, len(marks) + 1
 
 
 # ---------------- corrections made by the user in Serato (learning data) ----------------
@@ -1325,26 +1257,7 @@ def _apply_plans(plans, kind):
     """write already-built plans with backup + verification (same safety as write())."""
     if serato_open(): raise RuntimeError('Serato est ouvert : ferme-le avant d’écrire')
     if not plans: return dict(written=0, errors=[], backup=None)
-    bk = paths.new_backup(kind)
-    json.dump([dict(path=p, offset=k, orig_hex=o.hex(), new_hex=n.hex(), mode=mode,
-                    **(dict(created=True, m2_hex=pt.m2.hex()) if getattr(pt, 'm2', None) else {}))
-               for p, pt, _, mode in plans for k, o, n in pt], open(os.path.join(bk, 'patches.json'), 'w'), indent=0)
-    done, errors = 0, []
-    for p, pt, expect, mode in plans:
-        try:
-            size = os.path.getsize(p)
-            with open(p, 'r+b') as f:
-                for k, o, n in pt:
-                    f.seek(k)
-                    if f.read(len(o)) != o: raise ValueError('fichier modifié entre-temps')
-                for k, o, n in pt: f.seek(k); f.write(n)
-            assert os.path.getsize(p) == size
-            if sorted(c['name'] for c in tags.parse_markers2(tags.get_raw(p)['Serato Markers2'])) != expect:
-                raise ValueError('vérification après écriture : cues différents')
-            done += 1
-        except Exception as ex:
-            errors.append(dict(path=p, error=human_error(ex), raw=str(ex)))
-    _cache.clear()
+    done, errors, bk = _commit(plans, kind, _same_cues)
     return dict(written=done, errors=errors, backup=bk)
 
 
@@ -1403,8 +1316,16 @@ _apply_lang()
 CRATES_F = os.path.join(paths.DATA, 'caisses.json')     # {check: [paths]} + 'pending' (to write once Serato is closed)
 
 
+CRATES_LOCK = threading.RLock()     # every read-modify-write of caisses.json (write job, checks, preview, keeper)
+
+
+def _crate_save(d):
+    paths.save_json(CRATES_F, d, indent=0)
+
+
 def _crate_state():
-    try: d = json.load(open(CRATES_F))
+    try:
+        with open(CRATES_F) as f: d = json.load(f)
     except (OSError, ValueError): d = {}
     for k in CHECKS: d.setdefault(k, [])
     d.setdefault('pending', True); return d
@@ -1431,8 +1352,8 @@ def accepted(p, check):
 
 
 def accept(p, check):
-    d = _crate_state(); d.setdefault('accepted', {}).setdefault(check, {})[p] = _signature(p, check)
-    json.dump(d, open(CRATES_F, 'w'), ensure_ascii=False, indent=0)
+    sig = _signature(p, check)
+    with CRATES_LOCK: d = _crate_state(); d.setdefault('accepted', {}).setdefault(check, {})[p] = sig; _crate_save(d)
     return crates_update([p])
 
 
@@ -1514,6 +1435,11 @@ def _check_all(files, progress=None):
 def crates_update(files, noexit=None, progress=None):
     """recompute the checks of these tracks; noexit = {path: True/False} from a write. Writes now if Serato is closed."""
     needs = _check_all(list(dict.fromkeys(files)), progress)
+    with CRATES_LOCK:
+        return _crates_update_locked(files, needs, noexit)
+
+
+def _crates_update_locked(files, needs, noexit):
     d = _crate_state(); changed = False
     for p in files:
         need = set(needs.get(p, set()))
@@ -1527,7 +1453,7 @@ def crates_update(files, noexit=None, progress=None):
             if k in need and not has: d[k].append(p); changed = True
             if k not in need and has: d[k].remove(p); changed = True
     if changed: d['pending'] = True
-    json.dump(d, open(CRATES_F, 'w'), ensure_ascii=False, indent=0)
+    _crate_save(d)
     return crates_sync()
 
 
@@ -1553,6 +1479,10 @@ def _safe_sync():
 
 def crates_sync(force=False):
     """write PhraseCraft's own crates (root + one per check) and list them in Serato's order file. Serato closed only."""
+    with CRATES_LOCK: return _crates_sync_locked()
+
+
+def _crates_sync_locked():
     d = _crate_state()
     if not settings().get('serato_crates', True): return dict(written=False, pending=False, off=True, counts={k: len(d[k]) for k in CHECKS})
     # no early return on 'pending': Serato keeps crates in memory and REWRITES them when it quits, which can put back
@@ -1587,7 +1517,7 @@ def crates_sync(force=False):
             bk = os.path.join(paths.BACKUPS, 'ordre-caisses-avant-phrasecraft.pref')
             if not os.path.exists(bk): open(bk, 'wb').write(open(order, 'rb').read())
             open(order, 'wb').write('\n'.join(new).encode('utf-16-be'))
-    d['pending'] = False; json.dump(d, open(CRATES_F, 'w'), ensure_ascii=False, indent=0)
+    d['pending'] = False; _crate_save(d)
     return dict(written=True, restored=wrote, pending=False, counts={k: len(d[k]) for k in CHECKS})
 
 
@@ -1623,6 +1553,10 @@ def crates_watch(progress=None, changed=None):
     before = _crate_state(); was_grid = set(before['grid'])
     was_in = {q for k in CHECKS for q in before[k]}
     r = crates_update(changed, progress=progress) or {}
+    with CRATES_LOCK: return _crates_watch_locked(r, changed, was_grid, was_in)
+
+
+def _crates_watch_locked(r, changed, was_grid, was_in):
     d = _crate_state(); seen = d.setdefault('mtimes', {})
     grid_fixed = [p for p in changed if p in was_grid and p not in d['grid']]
     d['awaiting'] = sorted(set(d.get('awaiting', [])) | set(grid_fixed))
@@ -1630,7 +1564,7 @@ def crates_watch(progress=None, changed=None):
         try: seen[p] = os.path.getmtime(p)
         except OSError: pass
     d['rules'] = CHECK_RULES
-    json.dump(d, open(CRATES_F, 'w'), ensure_ascii=False, indent=0)
+    _crate_save(d)
     inside = {q for k in CHECKS for q in d[k]}
     fixed = sum(p in was_in and p not in inside for p in changed)        # left every PhraseCraft crate
     still = sum(p in was_in and p in inside for p in changed)

@@ -11,6 +11,7 @@ Without that file those tests are skipped; the others run anywhere.
     .venv/bin/python tests/test_phrasecraft.py rapide     # all but the real analysis (~1 min)
 """
 import glob, hashlib, json, os, re, shutil, struct, sys, tempfile, time, traceback
+import numpy as np
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))          # phrasecraft/
 TMP = tempfile.mkdtemp(prefix='phrasecraft-tests-')
@@ -48,7 +49,7 @@ def _real_fingerprint():
 
 
 REAL_BEFORE = _real_fingerprint()
-import tags, engine as EN, write_sections as WSEC
+import tags, engine as EN
 assert EN.SERATO == _FAKE, 'les tests doivent utiliser la copie de Serato'
 
 SAMPLES_F = os.environ.get('PHRASECRAFT_TEST_SAMPLES') or os.path.join(REAL_DATA, 'tests.json')
@@ -473,6 +474,31 @@ def test_learning_new_user_uses_base_then_revert():
     assert 'rétabli' in learn.revert()
     assert pickle.load(open(learn.MODEL, 'rb'))['date'] == m['date']
 
+
+
+def test_detector_from_an_older_version_is_replaced_not_used():
+    """a user updating from 0.5.x: their own START detector (42 features) and feature cache are never fed the new
+    features (crash) — the shipped detector proposes STARTs until a retraining on the user's STARTs replaces it;
+    the old detector is not offered as 'previous'."""
+    import learn, pickle
+    from sklearn.ensemble import HistGradientBoostingClassifier
+    for k in ('flac', 'mp3', 'wav'): copy(k)
+    old = HistGradientBoostingClassifier(max_iter=5).fit(np.random.rand(40, 42), np.arange(40) % 2 == 0)
+    for f in (learn.MODEL, learn.PREV): pickle.dump(dict(model=old, sure=0.3, max_bars=64), open(f, 'wb'))
+    pickle.dump({'x': ((0, 0), np.zeros((3, 42)), np.arange(3), 1)}, open(learn.CACHE, 'wb'))
+    EN._model.clear()
+    try:
+        assert EN.start_model_outdated() and EN.start_model()['version'] == __import__('start_eval').VERSION
+        p = copy('nostart'); sp = EN.start_proposal(p); assert sp and sp['cands'], 'pas de START proposé'
+        assert not learn.has_prev() and 'Pas de détecteur' in learn.revert()
+        msg = learn.train(); assert 'réentraîné' in msg, msg
+        m = pickle.load(open(learn.MODEL, 'rb'))
+        assert m['version'] == __import__('start_eval').VERSION and m['model'].n_features_in_ == 61 and set(m['conf_pct']) == {'25', '50', '75'}
+        EN._model.clear(); assert not EN.start_model_outdated() and EN.start_model()['tids'] == m['tids']
+    finally:
+        for f in (learn.MODEL, learn.PREV, learn.CACHE):
+            if os.path.exists(f): os.unlink(f)
+        EN._model.clear()
 
 def test_phrasecraft_crates_fill_and_empty():
     """a 'START ?' puts the track in PhraseCraft%%START ? à vérifier; validating it empties the crate; crates and
@@ -978,6 +1004,90 @@ def test_worker_analysis_reproducible():
     assert len(common) >= 0.7 * len(ref['segments']), 'sections trop différentes de la référence'
     json.dump(ref, open(EN.result_file(p), 'w'))
 
+
+
+def test_preview_during_write_keeps_its_exclusions():
+    """a preview opened while a write runs never changes what the write leaves out (cues switched off / refused),
+    nor sees the write's in-memory copy of a track (each thread plans on its own)."""
+    import threading
+    seen, go, inside = {}, threading.Event(), threading.Event()
+    real = EN._plan_inner
+    def slow(p, start):
+        if p == 'write':
+            tags.VIRTUAL['write'] = b'x'; inside.set(); go.wait(5)
+            seen['ms'], seen['refused'], seen['virtual'] = EN._EXCL.ms, EN._EXCL.show_refused, 'write' in tags.VIRTUAL
+            tags.VIRTUAL.pop('write'); return [], [], [], 'w'
+        seen['preview_sees_write'] = 'write' in tags.VIRTUAL; return [], [], [], 'p'
+    EN._plan_inner, m2m = slow, EN.m2_missing
+    EN.m2_missing = lambda p: False
+    try:
+        t = threading.Thread(target=EN._plan, args=('write', None, [1234])); t.start(); inside.wait(5)
+        EN._plan('preview', None, None, True)             # preview of another track, ends while the write plans
+        go.set(); t.join(5)
+    finally: EN._plan_inner, EN.m2_missing = real, m2m
+    assert seen['ms'] == [1234] and seen['refused'] is False and seen['virtual'], seen
+    assert seen['preview_sees_write'] is False, seen
+
+
+def test_crate_state_safe_under_concurrency_and_crash():
+    """many threads updating caisses.json at once lose nothing; a cut file left by a crash is never read as
+    half a state (writes are atomic: the previous whole file stays until the new one is complete)."""
+    import threading
+    ps = [f'/tmp/concurrent-{i}.flac' for i in range(40)]
+    ts = [threading.Thread(target=EN._awaiting_note, args=([dict(path=p, raw=EN.GRID_REFUSED)], [])) for p in ps]
+    for t in ts: t.start()
+    for t in ts: t.join()
+    assert set(ps) <= set(EN._crate_state()['awaiting'])
+    before = open(EN.CRATES_F).read()
+    real = json.dump
+    def crash(obj, f, **kw): f.write('{"awaiting": ['); raise KeyboardInterrupt   # app quit mid-write
+    json.dump = crash
+    try: EN._awaiting_note([dict(path='/tmp/other.flac', raw=EN.GRID_REFUSED)], [])
+    except KeyboardInterrupt: pass
+    finally: json.dump = real
+    assert open(EN.CRATES_F).read() == before and set(ps) <= set(EN._crate_state()['awaiting'])
+    for f in glob.glob(EN.CRATES_F + '*.part'): os.unlink(f)
+    EN._awaiting_note([], ps)
+
+
+def test_one_failing_file_never_stops_a_write():
+    """the single write path: a file changed since it was planned is refused (plain message) and left as it is;
+    the other files of the batch are written and verified; the backup lists both, undo restores the written one."""
+    a, b = copy('flac'), copy('mp3'); ha, hb = sha(a), sha(b)
+    pa, _, ea, ma = EN.plan_wipe(a); pb, _, eb, mb = EN.plan_wipe(b)       # a real change on both
+    k, o, n = pb[0]; pb = [(k, bytes([o[0] ^ 1]) + o[1:], n)] + pb[1:]       # b no longer holds what was planned
+    done, errors, bk = EN._commit([(b, pb, eb, mb), (a, pa, ea, ma)], 'cues', EN._same_cues)
+    assert done == 1 and len(errors) == 1 and errors[0]['path'] == b, errors
+    assert 'modifié entre-temps' in errors[0]['raw'] and 'entre-temps' not in errors[0]['error']
+    assert sha(b) == hb and sha(a) != ha
+    EN.undo(bk); assert sha(a) == ha and sha(b) == hb
+
+
+def test_server_refuses_other_sites():
+    """the engine answers only its own page: another site name pointing at 127.0.0.1 (DNS rebinding), a request
+    marked cross-site by the browser, or a huge body are refused; the page itself gets a strict CSP."""
+    import subprocess, http.client
+    port = '8797'
+    srv = subprocess.Popen([sys.executable, os.path.join(HERE, 'app', 'server.py'), port], cwd=HERE,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(os.environ))
+    def ask(path, method='GET', body=None, **h):
+        c = http.client.HTTPConnection('127.0.0.1', int(port), timeout=20); hd = dict(Host=f'127.0.0.1:{port}'); hd.update(h)
+        c.request(method, path, body=body, headers=hd); r = c.getresponse(); r.read(); c.close(); return r
+    try:
+        for _ in range(50):
+            try: ask('/api/progress'); break
+            except OSError: time.sleep(0.2)
+        assert ask('/api/progress').status == 200
+        assert ask('/api/progress', **{'Sec-Fetch-Site': 'same-origin'}).status == 200
+        assert ask('/api/crates', Host=f'evil.example:{port}').status == 403
+        assert ask('/api/audio?path=/x.mp3', **{'Sec-Fetch-Site': 'cross-site'}).status == 403
+        assert ask('/api/crates', **{'Sec-Fetch-Site': 'same-site'}).status == 403      # another localhost port
+        assert ask('/api/status', 'POST', b'{}', Host=f'evil.example:{port}').status == 403
+        assert ask('/api/status', 'POST', b'{}', **{'Content-Length': str(1 << 30)}).status == 500
+        csp = ask('/').getheader('Content-Security-Policy') or ''
+        assert "script-src 'self'" in csp and 'unsafe-eval' not in csp, csp
+    finally:
+        srv.terminate(); srv.wait()
 
 # ------------------------------------------------------------------ runner
 if __name__ == '__main__':

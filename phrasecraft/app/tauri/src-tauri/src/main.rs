@@ -1,6 +1,5 @@
 // Native shell of PhraseCraft (Serato companion, Apple silicon): starts the embedded engine, opens it in a window,
 // stops the analysis and the engine on quit. Tracks come from Serato's crates only (no manual import).
-// The live automix engine (Rust) will live here later.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use std::{io::{Read, Write}, net::{TcpListener, TcpStream}, process::{Child, Command}, sync::{Mutex, OnceLock}, thread, time::Duration};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};

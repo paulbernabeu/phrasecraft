@@ -6,7 +6,6 @@ Steps per track:
   2. Phrase snap: every allin1 boundary moved to the nearest 8-bar line from that origin if within SNAP8 bars,
      else nearest 4-bar line if within SNAP4, else nearest bar.
   3. Merge consecutive sections with the same label.
-Usage: .venv/bin/python fusion.py test20/tracks.json [--detail]
 """
 import hashlib, json, os, sys
 import numpy as np
@@ -100,41 +99,3 @@ def fuse(p, a):
         x['name'] = NAMES.get(x['label'], x['label'].title())
     start = next(x for x in merged if x['label'] not in NON_BODY)
     return dict(sections=merged, start_t=start['t'], origin_beat=origin_beat)
-
-
-def main(paths, detail):
-    os.makedirs(os.path.join(RES, 'fusion'), exist_ok=True)
-    rows = []
-    for p in paths:
-        a = load(ENGINE, p)
-        if a is None:
-            continue
-        f = fuse(p, a)
-        raw = tags.get_raw(p)
-        _, beat_at = tags.grid_beat_times(p, raw)
-        cues = tags.parse_markers2(raw.get('Serato Markers2'))
-        st = [c for c in cues if c['name'].strip().upper() == 'START']
-        S = st[0]['ms'] / 1000 if st else None
-        b0 = beat_at(S) if S is not None else None
-        ubar = lambda t: (beat_at(t) - b0) / 4
-        raw_body = [s for s in a['segments'] if s['label'] not in NON_BODY]
-        err_raw = ubar(raw_body[0]['start']) if raw_body else None
-        err_fus = ubar(f['start_t']) if f else None
-        rows.append(dict(name=os.path.basename(p), err_raw=err_raw, err_fus=err_fus))
-        json.dump(dict(path=p, id=tid(p), engine=ENGINE, **(f or {})), open(os.path.join(RES, 'fusion', tid(p) + '.json'), 'w'), ensure_ascii=False)
-        print(f"\n### {os.path.basename(p)[:70]}")
-        print(f"   START allin1 brut {err_raw:+.1f} mes. | fusion {err_fus:+.1f} mes.")
-        if detail and f:
-            print('   ' + '  '.join(f"{x['name']}@S{ubar(x['t']):+.0f}" for x in f['sections']))
-            print('   tes cues: ' + ', '.join(f"{c['name'] or '-'}@S{ubar(c['ms']/1000):+.0f}" for c in cues))
-    e_raw = [abs(r['err_raw']) for r in rows if r['err_raw'] is not None]
-    e_fus = [abs(r['err_fus']) for r in rows if r['err_fus'] is not None]
-    print(f"\n== {len(rows)} morceaux ==")
-    for nm, e in (('allin1 brut', e_raw), ('fusion', e_fus)):
-        print(f"{nm:<12} START exact {sum(x < .5 for x in e)}/{len(e)} | à 1 mes. {sum(x <= 1 for x in e)}/{len(e)}"
-              f" | à 8 mes. {sum(x <= 8.5 for x in e)}/{len(e)}")
-
-
-if __name__ == '__main__':
-    L = json.load(open(sys.argv[1]))
-    main([x['path'] if isinstance(x, dict) else x for x in L], '--detail' in sys.argv)
